@@ -166,3 +166,17 @@
   54% { transform: rotate(4deg); }
   68% { transform: rotate(7deg); }
 }
+
+.meadow-fade {
+  position: absolute;
+  inset: auto 0 0;
+  height: clamp(8rem, 23%, 16rem);
+  background: linear-gradient(transparent, rgb(255 255 255 / 12%) 24%, rgb(255 255 255 / 76%) 70%, white);
+}
+
+.footer-landscape {
+  padding: 1rem 0 clamp(7rem, 16vw, 17rem);
+  background:
+    linear-gradient(white 0%, rgb(255 255 255 / 92%) 36%, transparent 82%),
+    url('/meadow.webp') center 74% / cover no-repeat;
+}

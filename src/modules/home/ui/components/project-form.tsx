@@ -64,7 +64,7 @@ const ProjectForm = ({ children }: { children?: React.ReactNode }) => {
     <div>
       <section className="mx-auto max-w-3xl">
         <h2 className="mb-6 text-center text-3xl font-medium tracking-tight">What are we building?</h2>
-        <form onSubmit={submit} className="rounded-2xl border border-foreground/20 bg-card shadow-[0_8px_32px_-16px_rgba(30,54,38,0.25)] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
+        <form onSubmit={submit} className="rounded-2xl border border-border bg-card shadow-[0_8px_32px_-16px_rgba(23,45,71,0.18)] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
           <textarea
             ref={input}
             aria-label="Project description"
@@ -83,16 +83,16 @@ const ProjectForm = ({ children }: { children?: React.ReactNode }) => {
           )}
           <div className="flex items-center gap-3 border-t p-3">
             <span className="hidden pl-2 text-xs text-muted-foreground sm:inline">Shift + Enter for a new line</span>
-            <button type="submit" disabled={createProject.isPending || !value.trim()} className="ml-auto flex h-11 items-center gap-3 rounded-lg bg-primary px-5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-65">
+            <button type="submit" disabled={createProject.isPending || !value.trim()} className="ml-auto flex h-11 items-center gap-3 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-65">
               {createProject.isPending ? <>Creating… <LoaderCircleIcon className="size-4 animate-spin" /></> : <>Create project <ArrowRightIcon className="size-4" /></>}
             </button>
           </div>
         </form>
       </section>
       {children}
-      <section id="templates" className="mt-12 scroll-mt-24" aria-labelledby="templates-heading">
+      <section id="templates" className="mt-16 scroll-mt-24" aria-labelledby="templates-heading">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
-          <h2 id="templates-heading" className="text-2xl font-semibold tracking-tight">Start from a template</h2>
+          <h2 id="templates-heading" className="text-2xl font-semibold tracking-tight sm:text-3xl">Start from a template</h2>
           <div role="group" aria-label="Filter templates" className="flex rounded-xl border bg-muted p-1">
             {filters.map(filter => (
               <button key={filter} type="button" aria-pressed={category === filter}

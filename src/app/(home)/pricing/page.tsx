@@ -41,9 +41,8 @@ const plans = [
 
 export default function PricingPage() {
   return (
-    <div className="relative isolate min-h-[calc(100svh-5rem)]">
-      <div aria-hidden="true" className="meadow-edge absolute inset-x-0 bottom-0 -z-10 h-56" />
-      <div className="mx-auto w-full max-w-5xl px-5 pt-10 pb-40 sm:px-8">
+    <div className="w-full">
+      <div className="mx-auto w-full max-w-5xl px-5 pt-10 pb-16 sm:px-8">
         <header className="mb-10 text-center">
           <p className="mb-4 text-sm font-medium">Pricing</p>
           <h1 className="text-5xl leading-[1.04] tracking-[-0.05em] sm:text-6xl">

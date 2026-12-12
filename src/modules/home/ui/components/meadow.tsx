@@ -60,6 +60,7 @@ export function Meadow() {
           ))}
         </svg>
       </div>
+      <div className="meadow-fade" />
       <div className="absolute inset-0 bg-linear-to-b from-white via-white/35 via-45% to-transparent to-65%" />
     </div>
   );

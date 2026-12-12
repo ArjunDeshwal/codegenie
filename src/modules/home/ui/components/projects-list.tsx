@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTRPC } from "@/trpc/client";
+import { ProjectArt, projectArt } from "./project-art";
 
 const ProjectsList = () => {
   const { user } = useUser();
@@ -18,9 +19,9 @@ const ProjectsList = () => {
 
   return (
     <section className="mt-14 scroll-mt-20" id="projects">
-      <div className="mb-5 flex items-end justify-between gap-4">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="mb-1 text-xs text-primary">
+          <p className="mb-1 text-sm text-muted-foreground">
             Your workspace
           </p>
           <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
@@ -35,10 +36,10 @@ const ProjectsList = () => {
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {!projects && !isError &&
           Array.from({ length: 3 }).map((_, index) => (
-            <Skeleton key={index} className="h-36 rounded-2xl" />
+            <Skeleton key={index} className="h-40 rounded-2xl" />
           ))}
 
         {isError && !projects && (
@@ -60,30 +61,34 @@ const ProjectsList = () => {
           </div>
         )}
 
-        {projects?.map((project, index) => (
-          <Link
-            key={project.id}
-            href={`/projects/${project.id}`}
-            className="group relative overflow-hidden rounded-xl border border-border bg-card/55 p-5 transition-colors duration-200 hover:border-foreground/30 hover:bg-card"
-          >
-            <div className="flex items-start justify-between">
-              <div className="flex size-10 items-center justify-center rounded-lg border border-border bg-background text-xs font-semibold text-primary">
-                {String(index + 1).padStart(2, "0")}
+        {projects?.map(project => {
+          const art = projectArt(project.id);
+          return (
+            <Link
+              key={project.id}
+              href={`/projects/${project.id}`}
+              style={{ background: `linear-gradient(155deg, ${art.paper} 32%, white 132%)` }}
+              className="group relative isolate min-w-0 overflow-hidden rounded-2xl p-5 ring-1 ring-black/5 ring-inset hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-4 motion-safe:transition motion-safe:hover:-translate-y-1"
+            >
+              <div className="flex items-start justify-between">
+                <ProjectArt art={art} />
+                <span className="relative grid size-8 place-items-center rounded-full bg-white/80 group-hover:bg-white">
+                  <ArrowUpRightIcon className="size-4" />
+                </span>
               </div>
-              <ArrowUpRightIcon className="size-4 text-muted-foreground transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary" />
-            </div>
-            <h3 className="mt-5 truncate text-sm font-semibold tracking-tight">
-              {project.name}
-            </h3>
-            <div className="mt-1.5 flex items-center justify-between gap-2">
-              <p className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
-                <Clock3Icon className="size-3 shrink-0" />
-                Updated {formatDistanceToNow(project.updatedAt, { addSuffix: true })}
-              </p>
-              {project.activeGeneration && <Badge variant="outline" className="shrink-0 text-xs">Building</Badge>}
-            </div>
-          </Link>
-        ))}
+              <h3 className="relative mt-5 truncate text-lg font-semibold tracking-tight" title={project.name}>
+                {project.name}
+              </h3>
+              <div className="relative mt-1 flex items-center justify-between gap-2">
+                <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                  <Clock3Icon className="size-3 shrink-0" />
+                  Updated {formatDistanceToNow(project.updatedAt, { addSuffix: true })}
+                </p>
+                {project.activeGeneration && <Badge className="shrink-0">Building</Badge>}
+              </div>
+            </Link>
+          );
+        })}
       </div>
     </section>
   );
