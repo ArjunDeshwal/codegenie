@@ -2,7 +2,7 @@
 
 import { useClerk } from "@clerk/nextjs";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRightIcon, LoaderCircleIcon } from "lucide-react";
+import { ArrowRightIcon, ArrowUpRightIcon, LayersIcon, LoaderCircleIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { toast } from "sonner";
@@ -12,7 +12,17 @@ import { ReferenceUrlChip } from "@/components/reference-url-chip";
 import { extractReferenceUrl, removeReferenceUrl } from "@/lib/reference-url";
 import { useTRPC } from "@/trpc/client";
 
-const ProjectForm = () => {
+import { TemplatePreview } from "./template-preview";
+
+const filters = ["All", "Websites", "Apps"] as const;
+const websites = new Set(["SaaS launch page", "Creator portfolio", "Curated storefront"]);
+
+const ProjectForm = ({ children }: { children?: React.ReactNode }) => {
+  const [category, setCategory] = useState<typeof filters[number]>("All");
+  const [front, setFront] = useState(3);
+  const templates = PROJECT_TEMPLATES.filter(({ title }) =>
+    category === "All" || websites.has(title) === (category === "Websites")
+  );
   const [value, setValue] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const router = useRouter();
@@ -45,15 +55,50 @@ const ProjectForm = () => {
     if (!event.nativeEvent.isComposing && event.key === "Enter" && !event.shiftKey) { event.preventDefault(); submit(); }
   };
 
+  const chooseTemplate = (prompt: string) => {
+    setValue(prompt);
+    input.current?.focus({ preventScroll: true });
+    input.current?.scrollIntoView({ block: "nearest" });
+  };
+
   return (
     <div>
-      <form onSubmit={submit} className="rounded-xl border border-foreground/20 bg-card shadow-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
+      <div className="flex items-center justify-between gap-6 pt-10 pb-7 md:py-12">
+        <div>
+          <h1 className="text-balance font-serif text-5xl leading-[1.03] tracking-[-0.045em] sm:text-6xl lg:text-7xl">
+            What are we <em className="text-primary">building?</em>
+          </h1>
+          <p className="mt-4 max-w-lg leading-6 text-muted-foreground">
+            Describe an app. CodeGenie builds a working preview you can refine in chat and download as source code.
+          </p>
+        </div>
+        <button type="button" aria-label="Show next template preview"
+          onClick={() => setFront((front + 1) % PROJECT_TEMPLATES.length)}
+          className="group relative mr-10 hidden aspect-[8/5] w-48 shrink-0 rounded-lg md:block lg:w-60">
+          {[2, 1, 0].map(offset => {
+            const item = PROJECT_TEMPLATES[(front + offset) % PROJECT_TEMPLATES.length];
+            return (
+              <span key={item.title} className={`absolute inset-0 motion-safe:transition-transform ${[
+                "-rotate-3 group-hover:-rotate-6",
+                "translate-x-4 rotate-6 group-hover:translate-x-6",
+                "translate-x-7 rotate-12 group-hover:translate-x-10 group-hover:rotate-[16deg]",
+              ][offset]}`}>
+                <TemplatePreview title={item.title} stacked />
+              </span>
+            );
+          })}
+          <span className="absolute -right-4 -bottom-3 flex size-10 items-center justify-center rounded-full border bg-card shadow-md group-hover:text-primary">
+            <LayersIcon className="size-5" />
+          </span>
+        </button>
+      </div>
+      <form onSubmit={submit} className="rounded-2xl border border-foreground/20 bg-card shadow-[0_8px_32px_-16px_rgba(30,54,38,0.25)] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
         <textarea
           ref={input}
           aria-label="Project description"
           value={value}
           maxLength={10_000}
-          rows={4}
+          rows={3}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={onKeyDown}
           placeholder="A booking calendar for my pottery studio with a waitlist for full classes…"
@@ -64,66 +109,43 @@ const ProjectForm = () => {
             <ReferenceUrlChip url={referenceUrl} onRemove={() => setValue(removeReferenceUrl(value))} />
           </div>
         )}
-        <div className="flex items-center gap-3 p-3">
+        <div className="flex items-center gap-3 border-t p-3">
           <span className="hidden pl-2 text-xs text-muted-foreground sm:inline">Shift + Enter for a new line</span>
-          <button type="submit" disabled={createProject.isPending || !value.trim()} className="ml-auto flex h-11 items-center gap-3 rounded-lg bg-primary px-5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground">
+          <button type="submit" disabled={createProject.isPending || !value.trim()} className="ml-auto flex h-11 items-center gap-3 rounded-lg bg-primary px-5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-65">
             {createProject.isPending ? <>Creating… <LoaderCircleIcon className="size-4 animate-spin" /></> : <>Create project <ArrowRightIcon className="size-4" /></>}
           </button>
         </div>
       </form>
-      <h2 className="mt-12 mb-4 text-lg font-medium tracking-tight">Start from a template</h2>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-6">
-        {PROJECT_TEMPLATES.map((template) => (
-          <button key={template.title} type="button" onClick={() => {
-            setValue(template.prompt);
-            input.current?.focus({ preventScroll: true });
-            input.current?.scrollIntoView({ block: "nearest" });
-          }} className="group text-left text-sm leading-5 hover:text-primary">
-            <svg viewBox="0 0 144 94" aria-hidden="true" className="mb-2 w-full rounded-md bg-secondary text-primary group-hover:bg-primary/15">
-              <rect x="16" y="12" width="112" height="70" rx="4" fill="var(--card)" stroke="currentColor" strokeOpacity=".35" />
-              <path d="M22 18h2m3 0h2m3 0h2" stroke="currentColor" strokeWidth="2" />
-              <path d="M16 24H128" stroke="currentColor" opacity=".3" />
-              {previews[template.title]}
-            </svg>
-            {template.title}
-          </button>
-        ))}
-      </div>
+      {children}
+      <section className="mt-12" aria-labelledby="templates-heading">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+          <h2 id="templates-heading" className="text-2xl font-semibold tracking-tight">Start from a template</h2>
+          <div role="group" aria-label="Filter templates" className="flex rounded-xl border bg-muted p-1">
+            {filters.map(filter => (
+              <button key={filter} type="button" aria-pressed={category === filter}
+                onClick={() => setCategory(filter)}
+                className="rounded-lg px-4 py-2 text-sm text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm">
+                {filter}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid gap-x-5 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+          {templates.map(template => (
+            <button key={template.title} type="button" onClick={() => chooseTemplate(template.prompt)}
+              className="group rounded-xl text-left focus-visible:outline-2 focus-visible:outline-offset-4">
+              <TemplatePreview title={template.title} />
+              <span className="mt-3 flex items-center justify-between font-medium group-hover:text-primary">
+                {template.title}
+                <ArrowUpRightIcon className="size-4" />
+              </span>
+              <span className="text-sm text-muted-foreground">{template.description}</span>
+            </button>
+          ))}
+        </div>
+      </section>
     </div>
   );
-};
-
-const previews = {
-  "SaaS launch page": <g fill="currentColor">
-    <path d="M25 39h43v5H25zm0 8h31v5H25zm0 14h19v7H25z" />
-    <circle cx="94" cy="53" r="21" opacity=".25" /><path d="m78 70 17-35 18 35z" />
-  </g>,
-  "Analytics cockpit": <g fill="currentColor">
-    <path d="M23 31h17v44H23zm24 0h32v12H47zm38 0h35v12H85z" opacity=".25" />
-    <path d="m47 68 16-12 16 5 16-11 10 4 15-9v30H47z" opacity=".18" />
-    <path d="m47 68 16-12 16 5 16-11 10 4 15-9" fill="none" stroke="currentColor" strokeWidth="2" />
-  </g>,
-  "Team command center": <g fill="currentColor">
-    {[24,58,92].map((x,i) => <g key={x} transform={`translate(${x} 31)`}>
-      <rect width="18" height="3" /><rect y="8" width="28" height={14+i*4} opacity=".35" />
-      {i !== 1 && <rect y={25+i*4} width="28" height="12" opacity=".15" />}
-    </g>)}
-  </g>,
-  "Creator portfolio": <g fill="currentColor">
-    <text x="24" y="49" fontSize="22" fontFamily="Georgia" fontStyle="italic">Folio</text>
-    <path d="M25 59h42v2H25zm0 6h26v2H25z" />
-    <path d="M77 76V51a20 20 0 0 1 40 0v25" opacity=".3" /><circle cx="97" cy="53" r="12" />
-  </g>,
-  "AI support desk": <g fill="currentColor">
-    <path d="M23 31h27v44H23z" opacity=".2" />
-    <rect x="57" y="33" width="43" height="11" rx="5" opacity=".4" />
-    <rect x="78" y="48" width="42" height="11" rx="5" /><rect x="57" y="68" width="63" height="6" opacity=".2" />
-  </g>,
-  "Curated storefront": <g fill="currentColor">
-    <path d="M23 31h30v33H23zm34 0h30v33H57zm34 0h30v33H91z" opacity=".15" />
-    <path d="M31 41h14v16H31zm33 16 8-18 8 18zM23 69h19v3H23zm34 0h19v3H57zm34 0h19v3H91z" />
-    <circle cx="106" cy="48" r="9" />
-  </g>,
 };
 
 export { ProjectForm };
