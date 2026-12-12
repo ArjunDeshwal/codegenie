@@ -85,13 +85,13 @@ const designs = {
   },
 };
 
-export function TemplatePreview({title, stacked = false}: {title: Title; stacked?: boolean}) {
+export function TemplatePreview({title}: {title: Title}) {
   const design = designs[title];
   return (
-    <span className={stacked ? "block" : "block overflow-hidden rounded-xl px-[8%] pt-[8%]"} style={{backgroundColor: stacked ? undefined : design.backing}}>
+    <span className="block overflow-hidden rounded-xl px-[8%] pt-[8%]" style={{backgroundColor: design.backing}}>
       <svg aria-hidden="true" viewBox="0 0 288 180" fill={design.ink} fontFamily="Arial, sans-serif"
         style={{backgroundColor:design.paper}}
-        className={`block w-full shadow-lg ${stacked ? "rounded-lg" : "rounded-t-lg motion-safe:transition-transform motion-safe:group-hover:-translate-y-1"}`}>
+        className="block w-full rounded-t-lg shadow-lg motion-safe:transition-transform motion-safe:group-hover:-translate-y-1">
         <text x="16" y="20" fontSize="10" fontWeight="bold">{design.brand}</text>
         <path d="M0 31H288" stroke={design.ink} opacity=".14"/>
         <path d="M250 14h20m-20 5h20" stroke={design.ink} strokeWidth="1.5"/>

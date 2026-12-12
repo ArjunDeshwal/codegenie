@@ -14,12 +14,8 @@ import {
   PRO_GENERATION_CREDITS,
 } from "@/lib/credit-plan";
 import { GENERATION_QUEUE_TIMEOUT_MS } from "@/lib/generation-state";
+import { FALLBACK_MODEL, PRIMARY_MODEL } from "@/lib/model-policy";
 import prisma from "@/lib/prisma";
-
-export const PRIMARY_MODEL =
-  process.env.TOKENROUTER_PRIMARY_MODEL || "qwen/qwen3-coder-next";
-export const FALLBACK_MODEL =
-  process.env.TOKENROUTER_FALLBACK_MODEL || "openai/gpt-5.4-mini";
 
 const CREDIT_PERIOD_MS = CREDIT_PERIOD_DAYS * 24 * 60 * 60 * 1_000;
 

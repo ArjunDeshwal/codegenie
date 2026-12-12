@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { Sandbox } from "@e2b/code-interpreter";
 import * as Sentry from "@sentry/nextjs";
-import { createAgent, createNetwork, createState, createTool, type Message, openai, type Tool } from "@inngest/agent-kit";
+import { createAgent, createNetwork, createState, createTool, type Message, type Tool } from "@inngest/agent-kit";
 import { z } from "zod";
 
 import {
@@ -15,10 +15,9 @@ import { FailureCode, GenerationStage, Prisma } from "@/generated/prisma";
 import {
   claimGenerationStart,
   failGeneration,
-  FALLBACK_MODEL,
-  PRIMARY_MODEL,
   updateGenerationStage,
 } from "@/lib/generations";
+import { PRIMARY_MODEL, repairModel } from "@/lib/model-policy";
 import prisma from "@/lib/prisma";
 import {
   buildReferenceContext,
@@ -34,6 +33,7 @@ import { PROMPT } from "@/prompt";
 import type { FileCollection } from "@/types";
 import { generatedFilesInputSchema, generatedFilesToolMessage, validateReadPaths, writeGeneratedFiles } from "./generated-files";
 import { inngest } from "./client";
+import { openRouterModel } from "./openrouter";
 import { validateSandboxPreview, validationMessage } from "./sandbox-health";
 import { getSandbox } from "./utils";
 
@@ -45,13 +45,6 @@ interface AgentState {
   previewValidated: boolean;
   operationCount: number;
 }
-
-const model = (modelName: string) => openai({
-  model: modelName,
-  apiKey: process.env.TOKENROUTER_API_KEY,
-  baseUrl: process.env.TOKENROUTER_BASE_URL || "https://api.tokenrouter.com/v1/",
-  defaultParameters: { temperature: 0.1 },
-});
 
 const userFailure = (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
@@ -92,7 +85,7 @@ const makeAgent = (sandboxId: string, selectedModel: string, requiredRoutes: str
   name: `code-agent-${selectedModel.replace(/[^a-z0-9]/gi, "-")}`,
   description: "A constrained frontend coding agent",
   system: PROMPT,
-  model: model(selectedModel),
+  model: openRouterModel(selectedModel),
   tools: [
     createTool({
       name: "createOrUpdateFiles",
@@ -329,18 +322,22 @@ export const codeAgentFunction = inngest.createFunction(
       requiredRoutes,
     });
     await step.run("mark-validating", () => updateGenerationStage(generationId, GenerationStage.VALIDATING));
+    const hasPageChanges = state.data.changedPaths.length > 0 && Boolean(state.data.files["app/page.tsx"]);
     let validation = await step.run("final-validation-primary", async () => {
-      if (state.data.changedPaths.length === 0 || !state.data.files["app/page.tsx"]) return { ok: false, restarted: false, error: "No meaningful page artifact was generated." };
+      if (!hasPageChanges) return { ok: false, restarted: false, error: "No meaningful page artifact was generated." };
       return validateSandboxPreview(await getSandbox(sandboxId), { routes: requiredRoutes });
     });
 
     if ((!validation.ok || !state.data.summary) && generation.fallbackModel) {
-      await step.run("mark-repairing", () => updateGenerationStage(generationId, GenerationStage.REPAIRING, { fallbackUsed: true }));
+      const selectedModel = repairModel(hasPageChanges, validation.ok, generation.fallbackModel);
+      await step.run("mark-repairing", () => updateGenerationStage(generationId, GenerationStage.REPAIRING, {
+        fallbackUsed: true, fallbackModel: selectedModel,
+      }));
       state.data.summary = ""; state.data.title = ""; state.data.previewValidated = false;
       await runAgent({
         sandboxId,
         prompt: `Finish or repair the current application. The primary model did not complete successfully: ${validation.error || "the structured completion was missing"}. Inspect existing files, make the minimum complete fix, validate, then call completeGeneration.`,
-        selectedModel: generation.fallbackModel || FALLBACK_MODEL,
+        selectedModel,
         state, maxIter: 6, requiredRoutes,
       });
       validation = await step.run("final-validation-fallback", async () => validateSandboxPreview(await getSandbox(sandboxId), { routes: requiredRoutes }));
@@ -389,8 +386,9 @@ export const codeAgentFunction = inngest.createFunction(
           files: { ...state.data.files },
           changedPaths: [...state.data.changedPaths],
         };
+        const selectedModel = generation.fallbackModel;
         await step.run("mark-quality-repairing", async () => {
-          await updateGenerationStage(generationId, GenerationStage.REPAIRING, { fallbackUsed: true });
+          await updateGenerationStage(generationId, GenerationStage.REPAIRING, { fallbackUsed: true, fallbackModel: selectedModel });
           await prisma.websiteInspection.update({
             where: { generationId },
             data: { qualityRepairUsed: true },
@@ -402,7 +400,7 @@ export const codeAgentFunction = inngest.createFunction(
         await runAgent({
           sandboxId,
           prompt: `Improve reference alignment while preserving working routes. Fix these differences: ${qualityReport.differences.join(" ") || "match the reference hierarchy, styling, controls, and responsive structure more closely"}. Keep the recreation original, validate every route, then call completeGeneration.`,
-          selectedModel: generation.fallbackModel || FALLBACK_MODEL,
+          selectedModel,
           state,
           maxIter: 4,
           requiredRoutes,

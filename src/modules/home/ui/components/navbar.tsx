@@ -21,8 +21,8 @@ const Navbar = () => {
   }, []);
 
   return (
-    <nav className="sticky top-0 z-50 border-b bg-background">
-      <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between px-4 sm:px-6">
+    <nav className="sticky top-0 z-50 bg-white dark:bg-[#0f1919]">
+      <div className="mx-auto relative flex h-20 w-full max-w-7xl items-center justify-between px-4 sm:px-6">
         <Link href="/" className="group flex items-center gap-1.5">
           <Image
             suppressHydrationWarning
@@ -32,15 +32,21 @@ const Navbar = () => {
             height={30}
             className="transition-transform duration-300 group-hover:-rotate-3 group-hover:scale-105"
           />
-          <span className="text-[15px] font-semibold tracking-tight">
+          <span className="text-lg sm:text-2xl font-semibold tracking-tight">
             CodeGenie
           </span>
         </Link>
 
+        <div className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-9 text-sm text-muted-foreground lg:flex">
+          <Link href="/" className="hover:text-foreground">Home</Link>
+          <Link href="/#builder" className="hover:text-foreground">Studio</Link>
+          <Link href="/#templates" className="hover:text-foreground">Templates</Link>
+          <Link href="/pricing" className="hover:text-foreground">Pricing</Link>
+        </div>
         <div className="flex items-center gap-1.5">
           <Link
             href="/pricing"
-            className="rounded-lg px-1 sm:px-3 py-2 text-sm text-muted-foreground hover:text-foreground sm:inline-flex"
+            className="rounded-lg px-1 sm:px-3 py-2 text-sm text-muted-foreground hover:text-foreground lg:hidden"
           >
             Pricing
           </Link>
@@ -69,7 +75,7 @@ const Navbar = () => {
                 </Button>
               </SignInButton>
               <SignUpButton>
-                <Button size="sm" className="hidden sm:flex">
+                <Button size="sm" className="hidden bg-[#081526] px-5 text-white hover:bg-black sm:flex">
                   Sign up
                   <ArrowUpRightIcon />
                 </Button>
@@ -78,8 +84,8 @@ const Navbar = () => {
           </SignedOut>
           <SignedIn>
             <div className="ml-1 flex items-center gap-2">
-              <Button asChild size="sm" className="hidden sm:flex">
-                <Link href="/#top">
+              <Button asChild size="sm" className="hidden bg-[#081526] px-5 text-white hover:bg-black sm:flex">
+                <Link href="/#builder">
                   <PlusIcon />
                   New build
                 </Link>

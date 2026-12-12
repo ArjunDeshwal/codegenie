@@ -28,7 +28,7 @@ const ProjectsList = () => {
           </h2>
         </div>
         <Button asChild variant="outline" size="sm" className="rounded-lg bg-card/60">
-          <Link href="#top">
+          <Link href="#builder">
             <PlusIcon />
             New project
           </Link>

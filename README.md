@@ -7,7 +7,7 @@ CodeGenie is an AI engineering workspace that turns a product brief into a runna
 1. A user signs in with Clerk and describes a product.
 2. tRPC stores the project and dispatches an Inngest event.
 3. A durable generation job is dispatched to Inngest with per-project concurrency and cancellation.
-4. TokenRouter runs Qwen Coder first and a configurable stronger repair model once when validation fails.
+4. OpenRouter runs DeepSeek for generation and selects a repair model based on preview validation.
 5. E2B runs the generated project in an isolated sandbox with constrained file tools and no arbitrary package installation.
 6. CodeGenie validates and saves an immutable, downloadable artifact. Temporary previews can be recreated from it.
 
@@ -18,7 +18,7 @@ CodeGenie is an AI engineering workspace that turns a product brief into a runna
 - tRPC and TanStack Query
 - Prisma with PostgreSQL
 - Inngest background functions
-- TokenRouter through the OpenAI-compatible Agent Kit adapter
+- OpenRouter through the OpenAI-compatible Agent Kit adapter
 - E2B cloud sandboxes
 - Tailwind CSS, shadcn/ui, and AI Elements
 
@@ -48,14 +48,17 @@ Open `http://localhost:3008` and sign in to create a project.
 
 ## Environment
 
-Copy `.env.example` to `.env.local` and configure PostgreSQL, Clerk, TokenRouter, E2B, and Inngest. Use a pooled `DATABASE_URL` for the application and `DIRECT_URL` for migrations when the database provider supports separate connection strings. Never commit secrets.
+Copy `.env.example` to `.env.local` and configure PostgreSQL, Clerk, OpenRouter, E2B, and Inngest. Use a pooled `DATABASE_URL` for the application and `DIRECT_URL` for migrations when the database provider supports separate connection strings. Never commit secrets.
 
-The default model policy is:
+Set `OPENROUTER_API_KEY` on the server that runs the Inngest functions. Existing deployments can keep `TOKENROUTER_API_KEY` and `TOKENROUTER_BASE_URL` with OpenRouter values. Nonempty `OPENROUTER_API_KEY` and `OPENROUTER_BASE_URL` take precedence. The base URL defaults to `https://openrouter.ai/api/v1`. The application uses the [OpenRouter chat endpoint](https://openrouter.ai/api/v1/chat/completions). Model overrides are optional.
 
-- Primary: `qwen/qwen3-coder-next`
-- One repair fallback: `openai/gpt-5.4-mini`
+| Task | Default model | Override |
+| --- | --- | --- |
+| Generate an app | `deepseek/deepseek-v4-flash-0731` | `OPENROUTER_PRIMARY_MODEL` |
+| Complete unfinished work or refine a reference match | `minimax/minimax-m3.1-flash` | `OPENROUTER_FALLBACK_MODEL` |
+| Repair a generated page that fails preview validation | `qwen/qwen3-coder-next` | `OPENROUTER_DEBUG_MODEL` |
 
-Both are configurable through environment variables.
+New generations store the primary and fallback choices when queued. Provider request errors follow the existing Inngest retry policy.
 
 ## Production deployment
 
