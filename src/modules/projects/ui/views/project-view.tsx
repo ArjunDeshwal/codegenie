@@ -145,7 +145,7 @@ const ProjectView = ({ projectId }: ProjectViewProps) => {
           >
             <div className="flex h-[53px] items-center border-b border-border bg-background px-3">
               <div className="mr-4 hidden lg:block">
-                <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Output
                 </p>
               </div>
@@ -160,7 +160,7 @@ const ProjectView = ({ projectId }: ProjectViewProps) => {
 
               <div className="ml-auto flex items-center gap-2">
                 {activeFragment && (
-                  <span className="hidden items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground lg:flex">
+                  <span className="hidden items-center gap-1.5 text-xs text-muted-foreground lg:flex">
                     <span className="size-1.5 rounded-full bg-primary" />
                     Build ready
                   </span>

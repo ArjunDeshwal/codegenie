@@ -1,27 +1,16 @@
 "use client";
 
 import { SignedIn, SignedOut, SignInButton, SignUpButton } from "@clerk/nextjs";
-import { ArrowUpRightIcon, MoonIcon, PlusIcon, SunIcon } from "lucide-react";
+import { ArrowUpRightIcon, PlusIcon } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useTheme } from "next-themes";
-import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { UserControl } from "@/components/user-control";
-import { useCurrentTheme } from "@/hooks/use-current-theme";
 
 const Navbar = () => {
-  const currentTheme = useCurrentTheme();
-  const { setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
   return (
-    <nav className="sticky top-0 z-50 bg-white dark:bg-[#0f1919]">
+    <nav className="sticky top-0 z-50 bg-background">
       <div className="mx-auto relative flex h-20 w-full max-w-7xl items-center justify-between px-4 sm:px-6">
         <Link href="/" className="group flex items-center gap-1.5">
           <Image
@@ -50,23 +39,6 @@ const Navbar = () => {
           >
             Pricing
           </Link>
-          <Button
-            suppressHydrationWarning
-            aria-label="Toggle theme"
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground hover:bg-muted hover:text-foreground"
-            onClick={() => setTheme(currentTheme === "dark" ? "light" : "dark")}
-          >
-            {!mounted ? (
-              <span className="size-4" aria-hidden="true" />
-            ) : currentTheme === "dark" ? (
-              <SunIcon />
-            ) : (
-              <MoonIcon />
-            )}
-          </Button>
-
           <SignedOut>
             <div className="ml-1 flex items-center gap-2">
               <SignInButton>
@@ -75,7 +47,7 @@ const Navbar = () => {
                 </Button>
               </SignInButton>
               <SignUpButton>
-                <Button size="sm" className="hidden bg-[#081526] px-5 text-white hover:bg-black sm:flex">
+                <Button size="sm" className="hidden px-5 sm:flex">
                   Sign up
                   <ArrowUpRightIcon />
                 </Button>
@@ -84,7 +56,7 @@ const Navbar = () => {
           </SignedOut>
           <SignedIn>
             <div className="ml-1 flex items-center gap-2">
-              <Button asChild size="sm" className="hidden bg-[#081526] px-5 text-white hover:bg-black sm:flex">
+              <Button asChild size="sm" className="hidden px-5 sm:flex">
                 <Link href="/#builder">
                   <PlusIcon />
                   New build

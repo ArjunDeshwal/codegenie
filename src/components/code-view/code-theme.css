@@ -1,8 +1,8 @@
-/* Prism.js GitHub Dark Theme */
+/* Prism.js GitHub Light Theme */
 
 code[class*="language-"],
 pre[class*="language-"] {
-  font-family: "SF Mono", "Monaco", "Inconsolata", "Fira Mono",
+  font-family: var(--font-geist-mono), "SF Mono", "Monaco", "Inconsolata", "Fira Mono",
     "Droid Sans Mono", "Source Code Pro", monospace;
   text-align: left;
   white-space: pre;

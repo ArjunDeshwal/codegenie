@@ -18,7 +18,7 @@ const Usage = ({ points, isUnlimited }: UsageProps) => {
     <div className="mb-2 flex items-center px-1">
       <div className="flex items-center gap-x-2">
         <div>
-          <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {isUnlimited
               ? 'Unlimited tester credits'
               : `${points} ${hasProAccess ? '' : 'free'} credits available`}

@@ -16,33 +16,23 @@ export default function AuthLayout({
   return (
     <main className="relative min-h-screen bg-background">
       <Navbar />
-      <div className="mx-auto grid min-h-screen w-full max-w-7xl items-center gap-14 px-4 pb-16 pt-28 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:gap-24">
-        <section className="hidden max-w-lg lg:block">
-          <p className="mb-7 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-            CodeGenie / Private workspace
-          </p>
-          <h1 className="text-5xl font-medium leading-[1.02] tracking-[-0.05em]">
-            Keep the idea.
-            <span className="mt-1 block font-serif font-normal italic text-primary">
-              Own the implementation.
-            </span>
+      <div className="relative isolate mx-auto grid min-h-[calc(100svh-5rem)] items-center gap-10 px-4 pt-10 pb-32 lg:grid-cols-2 lg:px-[10%]">
+        <div aria-hidden="true" className="meadow-edge absolute inset-x-0 bottom-0 -z-10 h-52" />
+        <section className="hidden lg:block">
+          <h1 className="text-6xl leading-[1.04] tracking-[-0.05em]">
+            Your projects.
+            <span className="headline-fade block pb-2">Your code.</span>
           </h1>
-          <div className="mt-10 border-y border-border">
-            {principles.map((principle) => (
-              <div
-                key={principle}
-                className="flex items-center gap-3 border-b border-border py-3.5 text-sm last:border-0"
-              >
+          <ul className="mt-6 space-y-3 text-muted-foreground">
+            {principles.map(principle => (
+              <li key={principle} className="flex items-center gap-3">
                 <CheckIcon className="size-4 text-primary" />
                 {principle}
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
-
-        <section className="flex items-center justify-center lg:border-l lg:border-border lg:pl-20">
-          {children}
-        </section>
+        <section className="flex min-w-0 justify-center">{children}</section>
       </div>
     </main>
   );

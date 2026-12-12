@@ -48,19 +48,24 @@ export default function RootLayout({
         <ClerkProvider
           appearance={{
             variables: {
-              colorPrimary: "#2f7d5a",
+              colorPrimary: "#081526",
+              colorBackground: "#ffffff",
+              colorText: "#101114",
+              fontFamily: "var(--font-geist-sans), Arial, sans-serif",
+              fontFamilyButtons: "var(--font-geist-sans), Arial, sans-serif",
             },
           }}
         >
           <TRPCReactProvider>
             <TooltipProvider delayDuration={250}>
               <ThemeProvider
-                enableSystem
+                enableSystem={false}
+                forcedTheme="light"
                 attribute="class"
-                defaultTheme="system"
+                defaultTheme="light"
                 disableTransitionOnChange
               >
-                <Toaster richColors position="bottom-right" />
+                <Toaster theme="light" richColors position="bottom-right" />
                 {children}
               </ThemeProvider>
             </TooltipProvider>

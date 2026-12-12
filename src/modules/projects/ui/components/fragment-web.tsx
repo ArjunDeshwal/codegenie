@@ -73,7 +73,7 @@ const FragmentWeb = ({ data }: FragmentWebProps) => {
           <Button
             size="sm"
             variant="outline"
-            className="h-7 flex-1 justify-start rounded-md bg-muted/45 text-start font-mono text-[10px] font-normal text-muted-foreground shadow-none"
+            className="h-7 flex-1 justify-start rounded-md bg-muted/45 text-start text-xs font-normal text-muted-foreground shadow-none"
             disabled={!previewUrl || copied || expired}
             onClick={handleCopy}
           >

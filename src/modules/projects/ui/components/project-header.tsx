@@ -4,22 +4,17 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ChevronDownIcon,
   ChevronLeftIcon,
-  MoonIcon,
-  SunIcon,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useTheme } from "next-themes";
 
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useCurrentTheme } from "@/hooks/use-current-theme";
 import { useTRPC } from "@/trpc/client";
 
 interface ProjectHeaderProps {
@@ -31,8 +26,6 @@ const ProjectHeader = ({ projectId }: ProjectHeaderProps) => {
   const { data: project } = useQuery(
     trpc.projects.getOne.queryOptions({ id: projectId })
   );
-  const { setTheme } = useTheme();
-  const currentTheme = useCurrentTheme();
 
   return (
     <header className="flex h-[53px] shrink-0 items-center border-b border-border bg-background px-2.5">
@@ -52,20 +45,13 @@ const ProjectHeader = ({ projectId }: ProjectHeaderProps) => {
         </DropdownMenuTrigger>
         <DropdownMenuContent side="bottom" align="start" className="w-52">
           <DropdownMenuItem asChild>
-            <Link href="/">
+            <Link href="/#builder">
               <ChevronLeftIcon /> Dashboard
             </Link>
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onClick={() => setTheme(currentTheme === "dark" ? "light" : "dark")}
-          >
-            {currentTheme === "dark" ? <SunIcon /> : <MoonIcon />}
-            {currentTheme === "dark" ? "Light appearance" : "Dark appearance"}
-          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <span className="ml-auto hidden font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground sm:block">
+      <span className="ml-auto hidden text-xs text-muted-foreground sm:block">
         Conversation
       </span>
     </header>

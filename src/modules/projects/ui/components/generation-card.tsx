@@ -64,7 +64,7 @@ const ReferenceSummary = ({ inspection }: { inspection: InspectionSummary }) => 
       <div className="flex items-center gap-2 font-medium">
         <Globe2Icon className="size-3.5 text-primary" />
         <span className="min-w-0 truncate">{hostname}</span>
-        <span className="ml-auto shrink-0 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+        <span className="ml-auto shrink-0 text-xs text-muted-foreground">
           {inspection.status === "PENDING" ? "Inspecting" : `${inspection.pageCount} page${inspection.pageCount === 1 ? "" : "s"}`}
         </span>
       </div>
@@ -118,7 +118,7 @@ export function GenerationCard({ generation, projectId }: { generation: Generati
             {active ? "You can leave this page; progress is saved." : generation.failureMessage || "The build did not finish. Your credit was refunded."}
           </p>
           {!active && generation.failureCode && (
-            <p className="mt-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+            <p className="mt-1 text-xs text-muted-foreground">
               {generation.failureCode} · {generation.id.slice(0, 8)}
             </p>
           )}

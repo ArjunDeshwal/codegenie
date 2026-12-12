@@ -42,7 +42,7 @@ const FragmentCard = ({
     </span>
     <span className="min-w-0 flex-1">
       <span className="block truncate text-xs font-medium">{fragment.title}</span>
-      <span className="mt-0.5 block font-mono text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+      <span className="mt-0.5 block text-xs text-muted-foreground">
         Generated build
       </span>
     </span>
@@ -62,7 +62,7 @@ const MessageCard = ({
   if (role === "USER") {
     return (
       <Message from="user" className="max-w-[88%]">
-        <MessageContent className="rounded-xl bg-foreground px-4 py-3 text-background dark:bg-foreground dark:text-background">
+        <MessageContent className="rounded-xl bg-accent px-4 py-3 text-accent-foreground">
           <p className="whitespace-pre-wrap text-sm leading-6">{content}</p>
         </MessageContent>
       </Message>
@@ -77,7 +77,7 @@ const MessageCard = ({
       <div className="mb-1 flex items-center gap-2">
         <Image src="/logo.svg" alt="CodeGenie" height={20} width={20} />
         <span className="text-xs font-semibold">CodeGenie</span>
-        <span className="font-mono text-[9px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {format(createdAt, "HH:mm")}
         </span>
       </div>

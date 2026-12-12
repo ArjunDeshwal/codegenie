@@ -20,7 +20,7 @@ const ProjectsList = () => {
     <section className="mt-14 scroll-mt-20" id="projects">
       <div className="mb-5 flex items-end justify-between gap-4">
         <div>
-          <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-primary">
+          <p className="mb-1 text-xs text-primary">
             Your workspace
           </p>
           <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
@@ -67,7 +67,7 @@ const ProjectsList = () => {
             className="group relative overflow-hidden rounded-xl border border-border bg-card/55 p-5 transition-colors duration-200 hover:border-foreground/30 hover:bg-card"
           >
             <div className="flex items-start justify-between">
-              <div className="flex size-10 items-center justify-center rounded-lg border border-border bg-background font-mono text-xs font-semibold text-primary">
+              <div className="flex size-10 items-center justify-center rounded-lg border border-border bg-background text-xs font-semibold text-primary">
                 {String(index + 1).padStart(2, "0")}
               </div>
               <ArrowUpRightIcon className="size-4 text-muted-foreground transition-all group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary" />
@@ -80,7 +80,7 @@ const ProjectsList = () => {
                 <Clock3Icon className="size-3 shrink-0" />
                 Updated {formatDistanceToNow(project.updatedAt, { addSuffix: true })}
               </p>
-              {project.activeGeneration && <Badge variant="outline" className="shrink-0 font-mono text-[8px] uppercase">Building</Badge>}
+              {project.activeGeneration && <Badge variant="outline" className="shrink-0 text-xs">Building</Badge>}
             </div>
           </Link>
         ))}

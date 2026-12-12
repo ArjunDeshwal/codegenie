@@ -56,7 +56,7 @@ const MessageForm = ({ projectId, disabled }: MessageFormProps) => {
           isUnlimited={usage.isUnlimited}
         />
       )}
-      <form onSubmit={submit} className="overflow-hidden rounded-xl border border-foreground/15 bg-card shadow-sm dark:border-white/12">
+      <form onSubmit={submit} className="overflow-hidden rounded-xl border border-foreground/15 bg-card shadow-sm">
         <textarea
           value={value}
           disabled={disabled}
@@ -73,8 +73,8 @@ const MessageForm = ({ projectId, disabled }: MessageFormProps) => {
           </div>
         )}
         <div className="flex items-center px-3 pb-3">
-          <span className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground"><WandSparklesIcon className="size-3 text-primary" /> Build instruction</span>
-          <button type="submit" disabled={disabled || createMessage.isPending || !value.trim()} aria-label="Submit build instruction" className="ml-auto flex size-8 items-center justify-center rounded-md bg-foreground text-background transition-colors hover:bg-foreground/85 disabled:opacity-40">
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><WandSparklesIcon className="size-3 text-primary" /> Build instruction</span>
+          <button type="submit" disabled={disabled || createMessage.isPending || !value.trim()} aria-label="Submit build instruction" className="ml-auto flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors hover:bg-primary/85 disabled:opacity-40">
             {createMessage.isPending ? <LoaderCircleIcon className="size-3.5 animate-spin" /> : <ArrowUpIcon className="size-3.5" />}
           </button>
         </div>
