@@ -14,10 +14,10 @@ import { useTRPC } from "@/trpc/client";
 const ProjectsList = () => {
   const { user } = useUser();
   const trpc = useTRPC();
-  const { data: projects } = useQuery(trpc.projects.getMany.queryOptions());
+  const { data: projects, isError, refetch } = useQuery(trpc.projects.getMany.queryOptions());
 
   return (
-    <section className="pb-24" id="projects">
+    <section className="mt-14 scroll-mt-20" id="projects">
       <div className="mb-5 flex items-end justify-between gap-4">
         <div>
           <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-primary">
@@ -36,10 +36,17 @@ const ProjectsList = () => {
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {!projects &&
+        {!projects && !isError &&
           Array.from({ length: 3 }).map((_, index) => (
             <Skeleton key={index} className="h-36 rounded-2xl" />
           ))}
+
+        {isError && !projects && (
+          <div className="col-span-full flex items-center gap-4 text-sm">
+            Couldn’t load projects.
+            <Button variant="outline" onClick={() => refetch()}>Retry</Button>
+          </div>
+        )}
 
         {projects?.length === 0 && (
           <div className="col-span-full flex flex-col items-center rounded-2xl border border-dashed border-border bg-card/35 px-6 py-12 text-center">

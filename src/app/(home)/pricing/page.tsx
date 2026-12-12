@@ -41,7 +41,7 @@ const plans = [
 
 export default function PricingPage() {
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 pb-24 pt-32 sm:px-6 sm:pt-40">
+    <div className="mx-auto w-full max-w-6xl px-4 pb-24 pt-16 sm:px-6 sm:pt-24">
       <div className="mb-12 grid gap-6 border-b border-border pb-10 lg:grid-cols-2 lg:items-end">
         <div>
           <p className="mb-5 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
