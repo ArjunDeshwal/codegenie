@@ -1,71 +1,40 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
-
+import type { inferRouterOutputs } from "@trpc/server";
+import type { AppRouter } from "@/trpc/routers/_app";
+import type { FragmentSummary } from "@/lib/workspace";
 import {
   Conversation,
   ConversationContent,
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
-import { Fragment } from "@/generated/prisma";
-import { useTRPC } from "@/trpc/client";
 import { MessageCard } from "./message-card";
 import { MessageForm } from "./message-form";
 import { GenerationCard } from "./generation-card";
 
+type Output = inferRouterOutputs<AppRouter>;
+
 interface MessagesContainerProps {
   projectId: string;
-  activeFragment: Fragment | null;
-  setActiveFragment: (activeFragment: Fragment | null) => void;
+  activeFragment: FragmentSummary | null;
+  setActiveFragment: (fragment: FragmentSummary | null) => void;
+  messages: Output["messages"]["getMany"]["items"];
+  activeGeneration: Output["generations"]["getLatest"];
+  loadOlder?: () => void;
+  loadingOlder: boolean;
 }
 
 const MessagesContainer = ({
-  activeFragment,
-  projectId,
-  setActiveFragment,
+  activeFragment, projectId, setActiveFragment, messages, activeGeneration, loadOlder, loadingOlder,
 }: MessagesContainerProps) => {
-  const lastAssistantMessageIdRef = useRef<string | null>(null);
-  const hadActiveGenerationRef = useRef(false);
-  const trpc = useTRPC();
-  const queryClient = useQueryClient();
-  const { data: messages } = useQuery(trpc.messages.getMany.queryOptions({ projectId }));
-  const { data: activeGeneration } = useQuery(
-    trpc.generations.getActive.queryOptions(
-      { projectId },
-      { refetchInterval: (query) => query.state.data ? 2000 : false },
-    ),
-  );
-
-  useEffect(() => {
-    if (activeGeneration) {
-      hadActiveGenerationRef.current = true;
-      return;
-    }
-    if (hadActiveGenerationRef.current) {
-      hadActiveGenerationRef.current = false;
-      queryClient.invalidateQueries(trpc.messages.getMany.queryOptions({ projectId }));
-      queryClient.invalidateQueries(trpc.usage.status.queryOptions());
-      queryClient.invalidateQueries(trpc.projects.getMany.queryOptions());
-    }
-  }, [activeGeneration, projectId, queryClient, trpc]);
-
-  useEffect(() => {
-    const lastAssistantMessage = messages?.findLast(
-      (message) => message.role === "ASSISTANT"
-    );
-    if (
-      lastAssistantMessage?.fragment &&
-      lastAssistantMessage.id !== lastAssistantMessageIdRef.current
-    ) {
-      setActiveFragment(lastAssistantMessage.fragment);
-      lastAssistantMessageIdRef.current = lastAssistantMessage.id;
-    }
-  }, [messages, setActiveFragment]);
-
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
       <Conversation className="min-h-0">
         <ConversationContent className="gap-6 px-4 py-6">
-          {messages?.map((message) => (
+          {loadOlder && (
+            <button className="text-xs text-primary" disabled={loadingOlder} onClick={loadOlder}>
+              {loadingOlder ? "Loading…" : "Load older messages"}
+            </button>
+          )}
+          {messages.map((message) => (
             <div key={message.id} className="contents">
               <MessageCard
                 content={message.content}

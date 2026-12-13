@@ -1,3 +1,4 @@
+import { serializable } from "./transaction";
 import { TRPCError } from "@trpc/server";
 
 import {
@@ -54,7 +55,7 @@ const reserveCredit = async (
   isPro: boolean,
   isUnlimited: boolean,
 ) => {
-  if (process.env.NODE_ENV === "development" || isUnlimited) return 0;
+  if (process.env.NODE_ENV === "development" || isUnlimited) return { points: 0 };
 
   const now = new Date();
   const allowance = isPro ? PRO_GENERATION_CREDITS : FREE_GENERATION_CREDITS;
@@ -69,7 +70,7 @@ const reserveCredit = async (
     });
   }
 
-  await tx.usage.upsert({
+  const usage = await tx.usage.upsert({
     where: { key: userId },
     create: {
       key: userId,
@@ -81,13 +82,11 @@ const reserveCredit = async (
       : { points: { increment: 1 } },
   });
 
-  return 1;
+  return { points: 1, periodEnd: usage.expire };
 };
 
 export const generationInclude = {
   promptMessage: true,
-  resultMessage: { include: { fragment: { include: { previewSessions: true } } } },
-  fragment: { include: { previewSessions: true } },
 } satisfies Prisma.GenerationInclude;
 
 export const createGenerationForProject = async ({
@@ -107,70 +106,66 @@ export const createGenerationForProject = async ({
   isUnlimited: boolean;
   reference?: GenerationReferenceInput | null;
 }) => {
-  const duplicate = await prisma.generation.findUnique({
-    where: { userId_clientRequestId: { userId, clientRequestId } },
-    include: generationInclude,
+  return serializable(async (tx) => {
+    const duplicate = await tx.generation.findUnique({
+      where: { userId_clientRequestId: { userId, clientRequestId } },
+      include: generationInclude,
+    });
+    if (duplicate && duplicate.projectId !== projectId) {
+      throw new TRPCError({ code: "CONFLICT", message: "Request belongs to a different project." });
+    }
+    if (duplicate) return { ...duplicate, duplicate: true };
+
+    const project = await tx.project.findUnique({
+      where: { id: projectId, userId },
+      include: {
+        messages: {
+          where: { fragment: { isNot: null } },
+          select: { fragment: { select: { id: true } } },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 1,
+        },
+      },
+    });
+    if (!project) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "Project not found." });
+    }
+    if (project.activeGenerationId) {
+      throw new TRPCError({
+        code: "CONFLICT",
+        message: "This project already has an active generation.",
+      });
+    }
+    const reservation = await reserveCredit(tx, userId, isPro, isUnlimited);
+    const promptMessage = await tx.message.create({
+      data: { projectId, content: prompt, role: "USER", type: "RESULT" },
+    });
+    const generation = await tx.generation.create({
+      data: {
+        userId,
+        clientRequestId,
+        projectId,
+        promptMessageId: promptMessage.id,
+        baseFragmentId: project.messages[0]?.fragment?.id,
+        primaryModel: PRIMARY_MODEL,
+        fallbackModel: FALLBACK_MODEL,
+        creditReservation: { create: { userId, ...reservation } },
+        ...referenceCreateData(reference),
+      },
+      include: generationInclude,
+    });
+    const claimed = await tx.project.updateMany({
+      where: { id: projectId, activeGenerationId: null },
+      data: { activeGenerationId: generation.id, updatedAt: new Date() },
+    });
+    if (claimed.count !== 1) {
+      throw new TRPCError({
+        code: "CONFLICT",
+        message: "This project already has an active generation.",
+      });
+    }
+    return { ...generation, duplicate: false };
   });
-  if (duplicate) return duplicate;
-
-  return prisma.$transaction(
-    async (tx) => {
-      const project = await tx.project.findUnique({
-        where: { id: projectId, userId },
-        include: {
-          messages: {
-            where: { fragment: { isNot: null } },
-            include: { fragment: true },
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            take: 1,
-          },
-        },
-      });
-
-      if (!project) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Project not found." });
-      }
-      if (project.activeGenerationId) {
-        throw new TRPCError({
-          code: "CONFLICT",
-          message: "This project already has an active generation.",
-        });
-      }
-
-      const points = await reserveCredit(tx, userId, isPro, isUnlimited);
-      const promptMessage = await tx.message.create({
-        data: { projectId, content: prompt, role: "USER", type: "RESULT" },
-      });
-      const generation = await tx.generation.create({
-        data: {
-          userId,
-          clientRequestId,
-          projectId,
-          promptMessageId: promptMessage.id,
-          baseFragmentId: project.messages[0]?.fragment?.id,
-          primaryModel: PRIMARY_MODEL,
-          fallbackModel: FALLBACK_MODEL,
-          creditReservation: { create: { userId, points } },
-          ...referenceCreateData(reference),
-        },
-        include: generationInclude,
-      });
-
-      const claimed = await tx.project.updateMany({
-        where: { id: projectId, activeGenerationId: null },
-        data: { activeGenerationId: generation.id, updatedAt: new Date() },
-      });
-      if (claimed.count !== 1) {
-        throw new TRPCError({
-          code: "CONFLICT",
-          message: "This project already has an active generation.",
-        });
-      }
-
-      return generation;
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-  );
 };
 
 export const createProjectWithGeneration = async ({
@@ -190,39 +185,36 @@ export const createProjectWithGeneration = async ({
   isUnlimited: boolean;
   reference?: GenerationReferenceInput | null;
 }) => {
-  const duplicate = await prisma.generation.findUnique({
-    where: { userId_clientRequestId: { userId, clientRequestId } },
-    include: { project: true },
-  });
-  if (duplicate) return { project: duplicate.project, generation: duplicate };
+  return serializable(async (tx) => {
+    const duplicate = await tx.generation.findUnique({
+      where: { userId_clientRequestId: { userId, clientRequestId } },
+      include: { project: true },
+    });
+    if (duplicate) return { project: duplicate.project, generation: duplicate, duplicate: true };
 
-  return prisma.$transaction(
-    async (tx) => {
-      const points = await reserveCredit(tx, userId, isPro, isUnlimited);
-      const project = await tx.project.create({ data: { name, userId } });
-      const promptMessage = await tx.message.create({
-        data: { projectId: project.id, content: prompt, role: "USER", type: "RESULT" },
-      });
-      const generation = await tx.generation.create({
-        data: {
-          userId,
-          clientRequestId,
-          projectId: project.id,
-          promptMessageId: promptMessage.id,
-          primaryModel: PRIMARY_MODEL,
-          fallbackModel: FALLBACK_MODEL,
-          creditReservation: { create: { userId, points } },
-          ...referenceCreateData(reference),
-        },
-      });
-      await tx.project.update({
-        where: { id: project.id },
-        data: { activeGenerationId: generation.id },
-      });
-      return { project, generation };
-    },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-  );
+    const reservation = await reserveCredit(tx, userId, isPro, isUnlimited);
+    const project = await tx.project.create({ data: { name, userId } });
+    const promptMessage = await tx.message.create({
+      data: { projectId: project.id, content: prompt, role: "USER", type: "RESULT" },
+    });
+    const generation = await tx.generation.create({
+      data: {
+        userId,
+        clientRequestId,
+        projectId: project.id,
+        promptMessageId: promptMessage.id,
+        primaryModel: PRIMARY_MODEL,
+        fallbackModel: FALLBACK_MODEL,
+        creditReservation: { create: { userId, ...reservation } },
+        ...referenceCreateData(reference),
+      },
+    });
+    await tx.project.update({
+      where: { id: project.id },
+      data: { activeGenerationId: generation.id },
+    });
+    return { project, generation, duplicate: false };
+  });
 };
 
 export const dispatchGeneration = async (generationId: string, projectId: string) => {
@@ -241,6 +233,7 @@ export const dispatchGeneration = async (generationId: string, projectId: string
       generationId,
       FailureCode.DISPATCH_FAILED,
       "The generation worker could not be reached. Retry this build.",
+      { status: "QUEUED" },
     );
     return false;
   }
@@ -253,18 +246,19 @@ export const refundReservation = async (tx: Db, generationId: string) => {
   });
   if (!reservation || reservation.status !== CreditReservationStatus.RESERVED) return;
 
-  await tx.creditReservation.update({
-    where: { id: reservation.id },
+  const refund = await tx.creditReservation.updateMany({
+    where: { id: reservation.id, status: "RESERVED" },
     data: { status: "REFUNDED", refundedAt: new Date() },
   });
-  if (reservation.points > 0) {
-    const usage = await tx.usage.findUnique({ where: { key: reservation.userId } });
-    if (usage) {
-      await tx.usage.update({
-        where: { key: reservation.userId },
-        data: { points: Math.max(0, usage.points - reservation.points) },
-      });
-    }
+  if (refund.count && reservation.points > 0) {
+    // A reservation in the previous allowance period cannot refund this period.
+    await tx.usage.updateMany({
+      where: {
+        key: reservation.userId, points: { gte: reservation.points },
+        expire: reservation.periodEnd ?? { lte: new Date(reservation.createdAt.getTime() + CREDIT_PERIOD_MS) },
+      },
+      data: { points: { decrement: reservation.points } },
+    });
   }
 };
 
@@ -272,28 +266,27 @@ export const failGeneration = async (
   generationId: string,
   code: FailureCode,
   userMessage: string,
+  guard: Prisma.GenerationWhereInput = {},
 ) =>
   prisma.$transaction(async (tx) => {
-    const generation = await tx.generation.findUnique({ where: { id: generationId } });
-    if (!generation || ["SUCCEEDED", "FAILED", "CANCELLED"].includes(generation.status)) {
-      return generation;
-    }
-    await refundReservation(tx, generationId);
-    const status = code === "CANCELLED" ? GenerationStatus.CANCELLED : GenerationStatus.FAILED;
-    const updated = await tx.generation.update({
-      where: { id: generationId },
+    const claimed = await tx.generation.updateMany({
+      where: {
+        id: generationId, status: { in: ["QUEUED", "RUNNING", "CANCEL_REQUESTED"] },
+        AND: guard,
+      },
       data: {
-        status,
-        failureCode: code,
-        failureMessage: userMessage.slice(0, 1_000),
-        finishedAt: new Date(),
+        status: code === "CANCELLED" ? "CANCELLED" : "FAILED",
+        failureCode: code, failureMessage: userMessage.slice(0, 1_000), finishedAt: new Date(),
       },
     });
+    const generation = await tx.generation.findUnique({ where: { id: generationId } });
+    if (!claimed.count || !generation) return generation;
+    await refundReservation(tx, generationId);
     await tx.project.updateMany({
       where: { id: generation.projectId, activeGenerationId: generationId },
       data: { activeGenerationId: null, updatedAt: new Date() },
     });
-    return updated;
+    return generation;
   });
 
 export const reconcileStaleQueuedGenerations = async ({
@@ -323,7 +316,7 @@ export const reconcileStaleQueuedGenerations = async ({
 
   let reconciled = 0;
   for (const generation of stale) {
-    const didReconcile = await prisma.$transaction(
+    const didReconcile = await serializable(
       async (tx) => {
         const claimed = await tx.generation.updateMany({
           where: {
@@ -351,11 +344,6 @@ export const reconcileStaleQueuedGenerations = async ({
           data: { activeGenerationId: null, updatedAt: now },
         });
         return true;
-      },
-      {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        maxWait: 10_000,
-        timeout: 30_000,
       },
     );
     if (didReconcile) reconciled += 1;
@@ -389,3 +377,13 @@ export const updateGenerationStage = (
     where: { id: generationId, status: GenerationStatus.RUNNING },
     data: { stage, ...data },
   });
+
+// Claim the terminal transition before inserting a message or settling a credit.
+// The caller performs all three operations in this same transaction.
+export async function claimCompletion(tx: Db, generationId: string) {
+  const claim = await tx.generation.updateMany({
+    where: { id: generationId, status: "RUNNING" },
+    data: { status: "SUCCEEDED", finishedAt: new Date() },
+  });
+  return claim.count === 1;
+}

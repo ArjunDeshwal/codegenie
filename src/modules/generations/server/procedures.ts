@@ -1,3 +1,5 @@
+import { isQueuedGenerationStale } from "@/lib/generation-state";
+import { generationSelect } from "@/lib/workspace";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
@@ -17,21 +19,22 @@ import { createTRPCRouter, protectedProcedure } from "@/trpc/init";
 const generationInput = z.object({ generationId: z.string().uuid() });
 
 export const generationsRouter = createTRPCRouter({
-  getActive: protectedProcedure
+  getLatest: protectedProcedure
     .input(z.object({ projectId: z.string().uuid() }))
     .query(async ({ input, ctx }) => {
-      await reconcileStaleQueuedGenerations({
-        userId: ctx.auth.userId,
-        projectId: input.projectId,
-      });
-      const generation = await prisma.generation.findFirst({
+      const readLatest = () => prisma.generation.findFirst({
         where: {
           projectId: input.projectId,
           project: { userId: ctx.auth.userId },
-          status: { in: ["QUEUED", "RUNNING", "CANCEL_REQUESTED"] },
         },
-        orderBy: { createdAt: "desc" },
+        select: generationSelect,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       });
+      let generation = await readLatest();
+      if (generation && isQueuedGenerationStale(generation)) {
+        await reconcileStaleQueuedGenerations({ userId: ctx.auth.userId, projectId: input.projectId });
+        generation = await readLatest();
+      }
       if (!generation || !websiteInspectionEnabled()) {
         return generation ? { ...generation, websiteInspection: null } : null;
       }
@@ -57,14 +60,15 @@ export const generationsRouter = createTRPCRouter({
       where: { id: input.generationId, userId: ctx.auth.userId },
     });
     if (!generation) throw new TRPCError({ code: "NOT_FOUND", message: "Build not found." });
-    if (!["QUEUED", "RUNNING"].includes(generation.status)) return generation;
-    await prisma.generation.update({ where: { id: generation.id }, data: { status: "CANCEL_REQUESTED" } });
-    await inngest.send({
-      id: `generation-cancel:${generation.id}`,
-      name: "codegenie/generation.cancelled",
-      data: { generationId: generation.id, projectId: generation.projectId },
-    });
-    return failGeneration(generation.id, "CANCELLED", "Generation cancelled.");
+    const result = await failGeneration(generation.id, "CANCELLED", "Generation cancelled.");
+    if (result?.status === "CANCELLED") {
+      await inngest.send({
+        id: `generation-cancel:${generation.id}`,
+        name: "codegenie/generation.cancelled",
+        data: { generationId: generation.id, projectId: generation.projectId },
+      }).catch(() => console.warn("Cancellation delivery failed", generation.id));
+    }
+    return result;
   }),
   retry: protectedProcedure
     .input(generationInput.extend({ clientRequestId: z.string().uuid() }))
@@ -99,7 +103,7 @@ export const generationsRouter = createTRPCRouter({
             }
           : null,
       });
-      await dispatchGeneration(generation.id, generation.projectId);
+      if (!generation.duplicate) await dispatchGeneration(generation.id, generation.projectId);
       return generation;
     }),
 });

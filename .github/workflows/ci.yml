@@ -9,7 +9,18 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U ci" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
+      CODEGENIE_TEST_DB: "1"
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
       # Clerk parses the publishable key while prerendering. This decodes to a
       # non-routable example Clerk frontend and is intentionally not a secret.
@@ -23,6 +34,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm exec prisma validate
+      - run: npm exec prisma migrate deploy
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test

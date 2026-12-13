@@ -1,5 +1,7 @@
 "use client";
 
+import { useRequestId } from "@/hooks/use-request-id";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpIcon, LoaderCircleIcon, WandSparklesIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -17,6 +19,7 @@ const MessageForm = ({ projectId, disabled }: MessageFormProps) => {
   const [value, setValue] = useState("");
   const router = useRouter();
   const trpc = useTRPC();
+  const request = useRequestId();
   const queryClient = useQueryClient();
   const { data: usage } = useQuery(trpc.usage.status.queryOptions());
   const inspectionAvailable = process.env.NEXT_PUBLIC_WEBSITE_INSPECTION_ENABLED !== "false";
@@ -24,14 +27,15 @@ const MessageForm = ({ projectId, disabled }: MessageFormProps) => {
   try { referenceUrl = inspectionAvailable ? extractReferenceUrl(value) : null; } catch { referenceUrl = null; }
   const createMessage = useMutation(trpc.messages.create.mutationOptions({
     onSuccess: () => {
+      request.clear();
       setValue("");
-      queryClient.invalidateQueries(trpc.messages.getMany.queryOptions({ projectId }));
-      queryClient.invalidateQueries(trpc.generations.getActive.queryOptions({ projectId }));
+      queryClient.invalidateQueries(trpc.messages.getMany.infiniteQueryFilter({ projectId }));
+      queryClient.invalidateQueries(trpc.generations.getLatest.queryOptions({ projectId }));
       queryClient.invalidateQueries(trpc.usage.status.queryOptions());
     },
     onError: (error) => {
-      queryClient.invalidateQueries(trpc.messages.getMany.queryOptions({ projectId }));
-      queryClient.invalidateQueries(trpc.generations.getActive.queryOptions({ projectId }));
+      queryClient.invalidateQueries(trpc.messages.getMany.infiniteQueryFilter({ projectId }));
+      queryClient.invalidateQueries(trpc.generations.getLatest.queryOptions({ projectId }));
       queryClient.invalidateQueries(trpc.usage.status.queryOptions());
       if (error.data?.code === "TOO_MANY_REQUESTS") router.push("/pricing");
       toast.error(error.message);
@@ -41,7 +45,7 @@ const MessageForm = ({ projectId, disabled }: MessageFormProps) => {
     event?.preventDefault();
     const prompt = value.trim();
     if (!prompt || disabled || createMessage.isPending) return;
-    createMessage.mutate({ value: prompt, referenceUrl, projectId, clientRequestId: crypto.randomUUID() });
+    createMessage.mutate({ value: prompt, referenceUrl, projectId, clientRequestId: request.forIntent(prompt) });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); submit(); }

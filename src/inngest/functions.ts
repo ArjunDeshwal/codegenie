@@ -6,14 +6,14 @@ import { createAgent, createNetwork, createState, createTool, type Message, type
 import { z } from "zod";
 
 import {
-  CURRENT_SANDBOX_TEMPLATE,
-  LEGACY_SANDBOX_TEMPLATE,
   SANDBOX_TIMEOUT_IN_MS,
   websiteInspectionEnabled,
 } from "@/constants";
 import { FailureCode, GenerationStage, Prisma } from "@/generated/prisma";
 import {
   claimGenerationStart,
+  claimCompletion,
+  reconcileStaleQueuedGenerations,
   failGeneration,
   updateGenerationStage,
 } from "@/lib/generations";
@@ -35,6 +35,7 @@ import { generatedFilesInputSchema, generatedFilesToolMessage, validateReadPaths
 import { inngest } from "./client";
 import { openRouterModel } from "./openrouter";
 import { validateSandboxPreview, validationMessage } from "./sandbox-health";
+import { artifactTemplate, restoreFiles } from "./restore";
 import { getSandbox } from "./utils";
 
 interface AgentState {
@@ -44,6 +45,8 @@ interface AgentState {
   changedPaths: string[];
   previewValidated: boolean;
   operationCount: number;
+  generationId: string;
+  recent: string[];
 }
 
 const userFailure = (error: unknown) => {
@@ -81,6 +84,16 @@ const collectArtifactFiles = async (sandbox: Sandbox, overrides: FileCollection)
   return collected;
 };
 
+async function recordChanges(state: AgentState, paths: string[], deleted = false) {
+  const recent = [...state.recent, ...paths.map((path) => {
+    const action = deleted ? "Deleted" : path in state.files ? "Updated" : "Created";
+    return `${action} ${path}`;
+  })].slice(-3);
+  const count = new Set([...state.changedPaths, ...paths]).size;
+  await updateGenerationStage(state.generationId, "GENERATING", { progress: { recent, count } });
+  return recent;
+}
+
 const makeAgent = (sandboxId: string, selectedModel: string, requiredRoutes: string[]) => createAgent<AgentState>({
   name: `code-agent-${selectedModel.replace(/[^a-z0-9]/gi, "-")}`,
   description: "A constrained frontend coding agent",
@@ -93,9 +106,13 @@ const makeAgent = (sandboxId: string, selectedModel: string, requiredRoutes: str
       parameters: generatedFilesInputSchema,
       handler: async ({ files }, { step, network }: Tool.Options<AgentState>) => {
         network.state.data.operationCount += 1;
-        const result = await step?.run(`write-files-${network.state.data.operationCount}`, async () =>
-          writeGeneratedFiles(await getSandbox(sandboxId), network.state.data.files, files));
+        const result = await step?.run(`write-files-${network.state.data.operationCount}`, async () => {
+          const written = await writeGeneratedFiles(await getSandbox(sandboxId), network.state.data.files, files);
+          const recent = await recordChanges(network.state.data, written.writtenPaths);
+          return { ...written, recent };
+        });
         if (!result) return "WRITE_ERROR: The write did not run.";
+        network.state.data.recent = result.recent;
         network.state.data.files = result.files;
         network.state.data.changedPaths = Array.from(new Set([...network.state.data.changedPaths, ...result.writtenPaths]));
         network.state.data.previewValidated = false;
@@ -106,7 +123,7 @@ const makeAgent = (sandboxId: string, selectedModel: string, requiredRoutes: str
       name: "readFiles",
       description: "Read approved frontend source files.",
       parameters: z.object({ files: z.array(z.string()).min(1).max(20) }),
-      handler: async ({ files }, { step, network }) => {
+      handler: async ({ files }, { step, network }: Tool.Options<AgentState>) => {
         let safePaths: string[];
         try {
           safePaths = validateReadPaths(files);
@@ -128,13 +145,15 @@ const makeAgent = (sandboxId: string, selectedModel: string, requiredRoutes: str
       name: "deleteFiles",
       description: "Delete approved frontend source files.",
       parameters: z.object({ files: z.array(z.string()).min(1).max(20) }),
-      handler: async ({ files }, { step, network }) => {
+      handler: async ({ files }, { step, network }: Tool.Options<AgentState>) => {
         const safePaths = validateReadPaths(files);
         network.state.data.operationCount += 1;
-        await step?.run(`delete-files-${network.state.data.operationCount}`, async () => {
+        const recent = await step?.run(`delete-files-${network.state.data.operationCount}`, async () => {
           const sandbox = await getSandbox(sandboxId);
           await Promise.all(safePaths.map((path) => sandbox.files.remove(path)));
+          return recordChanges(network.state.data, safePaths, true);
         });
+        if (recent) network.state.data.recent = recent;
         for (const path of safePaths) delete network.state.data.files[path];
         network.state.data.changedPaths = Array.from(new Set([...network.state.data.changedPaths, ...safePaths]));
         network.state.data.previewValidated = false;
@@ -151,8 +170,10 @@ const makeAgent = (sandboxId: string, selectedModel: string, requiredRoutes: str
           return "VALIDATION_ERROR: A meaningful app/page.tsx change is required.";
         }
         network.state.data.operationCount += 1;
-        const result = await step?.run(`validate-app-${network.state.data.operationCount}`, async () =>
-          validateSandboxPreview(await getSandbox(sandboxId), { routes: requiredRoutes }));
+        const result = await step?.run(`validate-app-${network.state.data.operationCount}`, async () => {
+          await updateGenerationStage(network.state.data.generationId, "VALIDATING");
+          return validateSandboxPreview(await getSandbox(sandboxId), { routes: requiredRoutes });
+        });
         network.state.data.previewValidated = Boolean(result?.ok);
         return result ? validationMessage(result) : "VALIDATION_ERROR: Validation did not run.";
       },
@@ -209,8 +230,8 @@ export const codeAgentFunction = inngest.createFunction(
         model: generation?.fallbackUsed ? generation.fallbackModel : generation?.primaryModel,
         failureCode: code,
       } });
-      await killSandbox(generation?.sandboxId);
-      await failGeneration(original.data.generationId, code, message);
+      const failed = await failGeneration(original.data.generationId, code, message);
+      if (failed?.status === "FAILED") await killSandbox(failed.sandboxId);
     },
   },
   { event: "codegenie/generation.requested" },
@@ -228,14 +249,18 @@ export const codeAgentFunction = inngest.createFunction(
     const claimed = await step.run("mark-preparing", () =>
       claimGenerationStart(generationId));
     if (!claimed) return;
+    const templateVersion = websiteInspection ? "codegenie-nextjs-v2"
+      : generation.baseFragment?.templateVersion || "codegenie-nextjs";
     const sandboxId = await step.run("create-sandbox", async () => {
-      const sandbox = await Sandbox.create(
-        websiteInspection ? CURRENT_SANDBOX_TEMPLATE : LEGACY_SANDBOX_TEMPLATE,
-      );
-      await sandbox.setTimeout(SANDBOX_TIMEOUT_IN_MS);
-      await prisma.generation.update({ where: { id: generationId }, data: { sandboxId: sandbox.sandboxId } });
+      const sandbox = await Sandbox.create(artifactTemplate(templateVersion), { timeoutMs: SANDBOX_TIMEOUT_IN_MS });
+      const attached = await updateGenerationStage(generationId, "PREPARING", { sandboxId: sandbox.sandboxId });
+      if (!attached.count) {
+        await killSandbox(sandbox.sandboxId);
+        return null;
+      }
       return sandbox.sandboxId;
     });
+    if (!sandboxId) return;
 
     let referenceResult: WebsiteInspectionResult | null = null;
     if (websiteInspection) {
@@ -292,7 +317,7 @@ export const codeAgentFunction = inngest.createFunction(
       await step.run("restore-artifact", async () => {
         await updateGenerationStage(generationId, GenerationStage.RESTORING);
         const sandbox = await getSandbox(sandboxId);
-        for (const [path, content] of Object.entries(baseFiles)) await sandbox.files.write(path, content);
+        await restoreFiles(sandbox, baseFiles);
       });
     }
 
@@ -306,7 +331,7 @@ export const codeAgentFunction = inngest.createFunction(
       }));
     });
     const state = createState<AgentState>({
-      title: "", summary: "", files: baseFiles, changedPaths: [], previewValidated: false, operationCount: 0,
+      generationId, recent: [], title: "", summary: "", files: baseFiles, changedPaths: [], previewValidated: false, operationCount: 0,
     }, { messages: history });
 
     await step.run("mark-generating", () => updateGenerationStage(generationId, GenerationStage.GENERATING));
@@ -331,7 +356,7 @@ export const codeAgentFunction = inngest.createFunction(
     if ((!validation.ok || !state.data.summary) && generation.fallbackModel) {
       const selectedModel = repairModel(hasPageChanges, validation.ok, generation.fallbackModel);
       await step.run("mark-repairing", () => updateGenerationStage(generationId, GenerationStage.REPAIRING, {
-        fallbackUsed: true, fallbackModel: selectedModel,
+        repairCount: { increment: 1 }, fallbackUsed: true, fallbackModel: selectedModel,
       }));
       state.data.summary = ""; state.data.title = ""; state.data.previewValidated = false;
       await runAgent({
@@ -340,6 +365,7 @@ export const codeAgentFunction = inngest.createFunction(
         selectedModel,
         state, maxIter: 6, requiredRoutes,
       });
+      await step.run("mark-fallback-validation", () => updateGenerationStage(generationId, "VALIDATING"));
       validation = await step.run("final-validation-fallback", async () => validateSandboxPreview(await getSandbox(sandboxId), { routes: requiredRoutes }));
     }
 
@@ -388,7 +414,7 @@ export const codeAgentFunction = inngest.createFunction(
         };
         const selectedModel = generation.fallbackModel;
         await step.run("mark-quality-repairing", async () => {
-          await updateGenerationStage(generationId, GenerationStage.REPAIRING, { fallbackUsed: true, fallbackModel: selectedModel });
+          await updateGenerationStage(generationId, GenerationStage.REPAIRING, { repairCount: { increment: 1 }, fallbackUsed: true, fallbackModel: selectedModel });
           await prisma.websiteInspection.update({
             where: { generationId },
             data: { qualityRepairUsed: true },
@@ -415,7 +441,7 @@ export const codeAgentFunction = inngest.createFunction(
                 try { await sandbox.files.remove(path); } catch { /* File was already absent. */ }
               }
             }
-            for (const [path, content] of Object.entries(beforeRepair.files)) await sandbox.files.write(path, content);
+            await restoreFiles(sandbox, beforeRepair.files);
           });
           state.data.title = beforeRepair.title;
           state.data.summary = beforeRepair.summary;
@@ -448,29 +474,32 @@ export const codeAgentFunction = inngest.createFunction(
     }
 
     await step.run("save-artifact", async () => {
-      await updateGenerationStage(generationId, GenerationStage.SAVING);
+      const saving = await updateGenerationStage(generationId, GenerationStage.SAVING);
+      if (!saving.count) return;
       const sandbox = await getSandbox(sandboxId);
       const artifactFiles = await collectArtifactFiles(sandbox, state.data.files);
       const filesJson = JSON.stringify(artifactFiles);
       const checksum = createHash("sha256").update(filesJson).digest("hex");
       const sandboxUrl = `https://${sandbox.getHost(3000)}`;
       const expiresAt = new Date(Date.now() + SANDBOX_TIMEOUT_IN_MS);
+      await sandbox.setTimeout(SANDBOX_TIMEOUT_IN_MS);
       await prisma.$transaction(async (tx) => {
+        if (!await claimCompletion(tx, generationId)) return;
         const resultMessage = await tx.message.create({
           data: {
             projectId: generation.projectId, content: state.data.summary, role: "ASSISTANT", type: "RESULT",
             fragment: { create: {
               sandboxUrl, title: state.data.title || "Generated App", files: artifactFiles,
-              templateVersion: "codegenie-nextjs-v2", checksum, byteSize: Buffer.byteLength(filesJson), isRestorable: true,
+              templateVersion, checksum, byteSize: Buffer.byteLength(filesJson), isRestorable: true,
               previewSessions: { create: { sandboxId, url: sandboxUrl, status: "READY", expiresAt } },
             } },
-          }, include: { fragment: true },
+          }, select: { id: true, fragment: { select: { id: true } } },
         });
-        await tx.creditReservation.updateMany({ where: { generationId, status: "RESERVED" }, data: { status: "SETTLED", settledAt: new Date() } });
+        await tx.creditReservation.update({ where: { generationId, status: "RESERVED" }, data: { status: "SETTLED", settledAt: new Date() } });
         await tx.generation.update({ where: { id: generationId }, data: {
-          status: "SUCCEEDED", resultMessageId: resultMessage.id, fragmentId: resultMessage.fragment!.id, finishedAt: new Date(),
+          resultMessageId: resultMessage.id, fragmentId: resultMessage.fragment!.id,
         } });
-        await tx.project.update({ where: { id: generation.projectId }, data: { activeGenerationId: null, updatedAt: new Date() } });
+        await tx.project.update({ where: { id: generation.projectId, activeGenerationId: generationId }, data: { activeGenerationId: null, updatedAt: new Date() } });
       });
     });
   },
@@ -481,6 +510,32 @@ export const cancelGenerationFunction = inngest.createFunction(
   { event: "codegenie/generation.cancelled" },
   async ({ event, step }) => {
     const generation = await step.run("load-cancelled-generation", () => prisma.generation.findUnique({ where: { id: event.data.generationId } }));
+    if (generation?.status !== "CANCELLED") return;
     await step.run("kill-cancelled-sandbox", () => killSandbox(generation?.sandboxId));
+  },
+);
+
+export const cleanupGenerations = inngest.createFunction(
+  { id: "cleanup-stalled-generations", retries: 2 },
+  { cron: "*/2 * * * *" },
+  async ({ step }) => {
+    await step.run("expire-queue", () => reconcileStaleQueuedGenerations());
+    const stalled = await step.run("find-stalled", () => prisma.generation.findMany({
+      where: {
+        status: { in: ["RUNNING", "CANCEL_REQUESTED"] },
+        updatedAt: { lt: new Date(Date.now() - SANDBOX_TIMEOUT_IN_MS) },
+      },
+      select: { id: true, status: true, updatedAt: true },
+      take: 100,
+    }));
+    for (const job of stalled) {
+      await step.run(`expire-${job.id}`, async () => {
+        const cancelled = job.status === "CANCEL_REQUESTED";
+        const result = await failGeneration(job.id, cancelled ? "CANCELLED" : "WORKER_UNAVAILABLE",
+          cancelled ? "Generation cancelled." : "Build stalled. Your credit was refunded.",
+          { status: job.status, updatedAt: new Date(job.updatedAt) });
+        if (result?.status === "FAILED" || result?.status === "CANCELLED") await killSandbox(result.sandboxId);
+      });
+    }
   },
 );

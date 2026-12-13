@@ -28,8 +28,8 @@ Use Node.js 22 and install dependencies:
 
 ```bash
 nvm use
-npm install
-npx prisma generate
+npm ci
+npx prisma migrate deploy
 ```
 
 Start the app on port 3008:
@@ -60,12 +60,18 @@ Set `OPENROUTER_API_KEY` on the server that runs the Inngest functions. Existing
 
 New generations store the primary and fallback choices when queued. Provider request errors follow the existing Inngest retry policy.
 
+## Workspace checks
+
+Run `npm run check` with Node 22. Set `CODEGENIE_TEST_DB=1` and point `DATABASE_URL` at a disposable migrated PostgreSQL database to include the workspace race and pagination tests. These tests create and remove their own test user’s records.
+
+The workspace loads 20 messages at a time. Opening Code or viewing an expired preview fetches the saved files. Only an explicit restart creates a replacement sandbox. Restarts use E2B resources and consume no generation credits.
+
 ## Production deployment
 
 1. Back up PostgreSQL, then run `npx prisma migrate deploy`.
 2. Deploy through Vercel and connect the official Inngest integration to `/api/inngest`.
 3. Check `/api/health/live`, then call `/api/health/ready` with the `x-health-secret` header.
-4. In Inngest, confirm both `code-agent-v2` and `cancel-generation-sandbox` are registered in the current environment.
+4. In Inngest, confirm `code-agent-v2`, `cancel-generation-sandbox` and `cleanup-stalled-generations` are registered in the current environment.
 5. Run a small staging generation and confirm it reaches a terminal state, creates an artifact, and settles exactly one credit.
 
 Generation failures are persisted with a sanitized failure code and reference ID. Prompt text, generated files, authentication data, and API keys are filtered from Sentry events. Session Replay is not enabled.

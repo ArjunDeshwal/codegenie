@@ -1,3 +1,4 @@
+import { fragmentSelect, generationSelect } from "@/lib/workspace";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
@@ -12,6 +13,7 @@ export const messagesRouter = createTRPCRouter({
   getMany: protectedProcedure
     .input(
       z.object({
+        cursor: z.string().optional(),
         projectId: z.string().min(1, { message: "projectId is required" }),
       })
     )
@@ -23,25 +25,18 @@ export const messagesRouter = createTRPCRouter({
             userId: ctx.auth.userId,
           },
         },
-        orderBy: {
-          updatedAt: "asc",
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        ...(input.cursor ? { cursor: { id: input.cursor }, skip: 1 } : {}),
+        select: {
+          id: true, content: true, role: true, type: true, createdAt: true,
+          fragment: { select: fragmentSelect },
+          promptGeneration: { select: generationSelect },
         },
-        include: {
-          fragment: { include: { previewSessions: { orderBy: { createdAt: "desc" }, take: 1 } } },
-          promptGeneration: true,
-        },
-        take: 100,
+        take: 21,
       });
-
-      if (!websiteInspectionEnabled()) {
-        return messages.map((message) => ({
-          ...message,
-          promptGeneration: message.promptGeneration
-            ? { ...message.promptGeneration, websiteInspection: null }
-            : null,
-        }));
-      }
-      const inspections = await prisma.websiteInspection.findMany({
+      const hasMore = messages.length > 20;
+      if (hasMore) messages.pop();
+      const inspections = websiteInspectionEnabled() ? await prisma.websiteInspection.findMany({
         where: {
           generationId: {
             in: messages.flatMap((message) =>
@@ -61,11 +56,11 @@ export const messagesRouter = createTRPCRouter({
           qualityReport: true,
           qualityRepairUsed: true,
         },
-      });
+      }) : [];
       const inspectionByGeneration = new Map(
         inspections.map(({ generationId, ...inspection }) => [generationId, inspection]),
       );
-      return messages.map((message) => ({
+      const items = messages.map((message) => ({
         ...message,
         promptGeneration: message.promptGeneration
           ? {
@@ -74,6 +69,7 @@ export const messagesRouter = createTRPCRouter({
             }
           : null,
       }));
+      return { items, nextCursor: hasMore ? messages.at(-1)?.id : undefined };
     }),
   create: protectedProcedure
     .input(
@@ -123,7 +119,7 @@ export const messagesRouter = createTRPCRouter({
         isUnlimited: await hasUnlimitedCredits(),
         reference: inspectionEnabled && referenceUrl ? { seedUrl: referenceUrl } : null,
       });
-      await dispatchGeneration(generation.id, existingProject.id);
+      if (!generation.duplicate) await dispatchGeneration(generation.id, existingProject.id);
       return generation.promptMessage;
     }),
 });

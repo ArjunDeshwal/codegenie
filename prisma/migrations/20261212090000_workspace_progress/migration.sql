@@ -1,0 +1,3 @@
+ALTER TABLE "Generation"
+  ADD COLUMN "progress" JSONB,
+  ADD COLUMN "repairCount" INTEGER NOT NULL DEFAULT 0;

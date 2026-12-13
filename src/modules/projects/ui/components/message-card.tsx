@@ -7,7 +7,8 @@ import {
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message";
-import { Fragment, MessageRole, MessageType } from "@/generated/prisma";
+import type { FragmentSummary as Fragment } from "@/lib/workspace";
+import { MessageRole, MessageType } from "@/generated/prisma";
 import { cn } from "@/lib/utils";
 
 interface MessageCardProps {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useAuth } from "@clerk/nextjs";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CodeIcon,
   CrownIcon,
@@ -10,10 +10,11 @@ import {
   MonitorIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { Suspense, useState } from "react";
+import { toast } from "sonner";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { ErrorBoundary } from "react-error-boundary";
 
-import { FileExplorer } from "@/components/file-explorer";
+import { SourceFiles } from "../components/source-files";
 import { Button } from "@/components/ui/button";
 import {
   ResizableHandle,
@@ -22,9 +23,8 @@ import {
 } from "@/components/ui/resizable";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UserControl } from "@/components/user-control";
-import { Fragment } from "@/generated/prisma";
+import type { FragmentSummary } from "@/lib/workspace";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { FileCollection } from "@/types";
 import { useTRPC } from "@/trpc/client";
 import { FragmentWeb } from "../components/fragment-web";
 import { MessagesContainer } from "../components/messages-container";
@@ -50,17 +50,15 @@ const Output = ({
   activeFragment,
   tab,
 }: {
-  activeFragment: Fragment | null;
+  activeFragment: FragmentSummary | null;
   tab: "preview" | "code";
 }) => {
   if (!activeFragment) return <EmptyOutput />;
-  if (tab === "preview") return <FragmentWeb data={activeFragment} />;
-  return activeFragment.files ? (
-    <FileExplorer files={activeFragment.files as FileCollection} />
-  ) : (
-    <EmptyOutput />
-  );
+  if (tab === "preview") return <FragmentWeb key={activeFragment.id} data={activeFragment} />;
+  return <SourceFiles fragmentId={activeFragment.id} />;
 };
+
+const isActive = (status: string) => ["QUEUED", "RUNNING", "CANCEL_REQUESTED"].includes(status);
 
 const ProjectView = ({ projectId }: ProjectViewProps) => {
   const { has } = useAuth();
@@ -69,19 +67,67 @@ const ProjectView = ({ projectId }: ProjectViewProps) => {
   const { data: usage } = useQuery(trpc.usage.status.queryOptions());
   const hasUnlimitedAccess = usage?.isUnlimited === true;
   const isMobile = useIsMobile();
-  const [activeFragment, setActiveFragment] = useState<Fragment | null>(null);
+  const client = useQueryClient();
+  const project = useQuery(trpc.projects.getOne.queryOptions({ id: projectId }));
+  const history = useInfiniteQuery(trpc.messages.getMany.infiniteQueryOptions(
+    { projectId }, { getNextPageParam: (page) => page.nextCursor },
+  ));
+  const { data: latest } = useQuery(trpc.generations.getLatest.queryOptions(
+    { projectId }, {
+      staleTime: 0,
+      refetchInterval: ({ state }) => state.data && isActive(state.data.status) ? 2000 : false,
+      refetchIntervalInBackground: false,
+    },
+  ));
+  const activeGeneration = latest && isActive(latest.status) ? latest : null;
+  const messages = history.data?.pages.flatMap((page) => page.items).reverse() ?? [];
+  const [selection, select] = useState<string | null>(null);
+  const activeFragment = messages.find((message) => message.fragment?.id === selection)?.fragment
+    ?? messages.findLast((message) => message.fragment)?.fragment
+    ?? project.data?.messages[0]?.fragment ?? null;
   const [outputTab, setOutputTab] = useState<"preview" | "code">("preview");
   const [mobileTab, setMobileTab] = useState<"chat" | "preview" | "code">(
     "chat"
   );
 
-  const messages = (
+  // Parallel reads can straddle the commit that finishes a build.
+  const listedStatus = messages.find((message) => message.promptGeneration?.id === latest?.id)?.promptGeneration?.status;
+  const previous = useRef(latest);
+  useEffect(() => {
+    const prior = previous.current;
+    previous.current = latest;
+    if (!latest || isActive(latest.status)) return;
+    const transitioned = prior !== undefined && (prior?.id !== latest.id || prior.status !== latest.status);
+    if (transitioned || (listedStatus && isActive(listedStatus))) {
+      client.invalidateQueries(trpc.messages.getMany.infiniteQueryFilter({ projectId }));
+    }
+    if (!transitioned) return;
+    client.invalidateQueries(trpc.projects.getOne.queryOptions({ id: projectId }));
+    client.invalidateQueries(trpc.usage.status.queryOptions());
+    client.invalidateQueries(trpc.projects.getMany.queryOptions());
+    if (latest.status === "SUCCEEDED") {
+      select(null);
+      setOutputTab("preview");
+      setMobileTab("preview");
+      toast.success("Build ready");
+    } else if (latest.status === "CANCELLED") toast.info("Build cancelled");
+    else toast.error(latest.failureMessage || "Build failed");
+  }, [latest, listedStatus, projectId, client, trpc]);
+
+  const conversation = (
     <ErrorBoundary fallback={<p className="p-4 text-sm">Unable to load conversation.</p>}>
       <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading conversation…</p>}>
         <MessagesContainer
           projectId={projectId}
           activeFragment={activeFragment}
-          setActiveFragment={setActiveFragment}
+          messages={messages}
+          activeGeneration={activeGeneration}
+          loadOlder={history.hasNextPage ? () => history.fetchNextPage() : undefined}
+          loadingOlder={history.isFetchingNextPage}
+          setActiveFragment={(fragment) => {
+            select(fragment?.id ?? null);
+            setMobileTab("preview");
+          }}
         />
       </Suspense>
     </ErrorBoundary>
@@ -110,7 +156,7 @@ const ProjectView = ({ projectId }: ProjectViewProps) => {
             </TabsList>
             <div className="ml-auto"><UserControl /></div>
           </div>
-          <TabsContent value="chat" className="min-h-0">{messages}</TabsContent>
+          <TabsContent value="chat" className="min-h-0 flex flex-col data-[state=inactive]:hidden" forceMount>{conversation}</TabsContent>
           <TabsContent value="preview" className="min-h-0">
             <Output activeFragment={activeFragment} tab="preview" />
           </TabsContent>
@@ -132,7 +178,7 @@ const ProjectView = ({ projectId }: ProjectViewProps) => {
           className="flex min-h-0 flex-col border-r border-border"
         >
           <ProjectHeader projectId={projectId} />
-          {messages}
+          {conversation}
         </ResizablePanel>
 
         <ResizableHandle className="w-px bg-transparent transition-colors hover:bg-primary" />

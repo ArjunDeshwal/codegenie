@@ -1,5 +1,7 @@
 "use client";
 
+import { useRequestId } from "@/hooks/use-request-id";
+
 import { useClerk } from "@clerk/nextjs";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowRightIcon, ArrowUpRightIcon, LoaderCircleIcon } from "lucide-react";
@@ -27,6 +29,7 @@ const ProjectForm = ({ children }: { children?: React.ReactNode }) => {
   const router = useRouter();
   const clerk = useClerk();
   const trpc = useTRPC();
+  const request = useRequestId();
   const queryClient = useQueryClient();
   const inspectionAvailable = process.env.NEXT_PUBLIC_WEBSITE_INSPECTION_ENABLED !== "false";
   let referenceUrl: string | null = null;
@@ -48,7 +51,7 @@ const ProjectForm = ({ children }: { children?: React.ReactNode }) => {
     event?.preventDefault();
     const prompt = value.trim();
     if (!prompt || createProject.isPending) return;
-    createProject.mutate({ value: prompt, referenceUrl, clientRequestId: crypto.randomUUID() });
+    createProject.mutate({ value: prompt, referenceUrl, clientRequestId: request.forIntent(prompt) });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (!event.nativeEvent.isComposing && event.key === "Enter" && !event.shiftKey) { event.preventDefault(); submit(); }

@@ -1,12 +1,15 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import type { GenerationSummary as Generation } from "@/lib/workspace";
+import { useRequestId } from "@/hooks/use-request-id";
+
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { BanIcon, CircleAlertIcon, Globe2Icon, LoaderCircleIcon, RotateCcwIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import type {
-  Generation,
   WebsiteInspectionStatus,
   WebsiteQualityStatus,
 } from "@/generated/prisma";
@@ -77,21 +80,53 @@ const ReferenceSummary = ({ inspection }: { inspection: InspectionSummary }) => 
   );
 };
 
+function Checklist({ generation }: { generation: Generation }) {
+  const [now, setNow] = useState<number>();
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const progress = generation.progress as { recent: string[]; count: number } | null;
+  const prepared = !["QUEUED", "PREPARING"].includes(generation.stage);
+  return (
+    <div className="min-w-0 flex-1 space-y-1.5 text-xs">
+      {prepared && <p className="text-primary">✓ Workspace prepared</p>}
+      {progress?.recent.map((change, index) => (
+        <p key={index} className="truncate text-muted-foreground" title={change}>✓ {change}</p>
+      ))}
+      <div className="flex items-center gap-2 font-medium" role="status">
+        <LoaderCircleIcon className="size-3.5 shrink-0 motion-safe:animate-spin text-primary" />
+        {generation.status === "CANCEL_REQUESTED" ? "Cancelling build" : stageLabels[generation.stage]}
+      </div>
+      {generation.stage !== "SAVING" && <p className="text-muted-foreground">○ Saving project</p>}
+      <p className="text-muted-foreground tabular-nums">
+        {progress?.count ?? 0} {progress?.count === 1 ? "file" : "files"} updated
+        {generation.repairCount > 0 && ` · Repair ${generation.repairCount}`}
+        {now && ` · ${Math.max(0, Math.floor((now - generation.createdAt.getTime()) / 1000))}s`}
+      </p>
+    </div>
+  );
+}
+
 export function GenerationCard({ generation, projectId }: { generation: GenerationWithInspection; projectId: string }) {
   const trpc = useTRPC();
+  const request = useRequestId();
   const queryClient = useQueryClient();
   const cancel = useMutation(trpc.generations.cancel.mutationOptions({
     onSuccess: () => {
-      queryClient.invalidateQueries(trpc.generations.getActive.queryOptions({ projectId }));
-      queryClient.invalidateQueries(trpc.messages.getMany.queryOptions({ projectId }));
+      queryClient.invalidateQueries(trpc.generations.getLatest.queryOptions({ projectId }));
+      queryClient.invalidateQueries(trpc.messages.getMany.infiniteQueryFilter({ projectId }));
       queryClient.invalidateQueries(trpc.usage.status.queryOptions());
     },
     onError: (error) => toast.error(error.message),
   }));
   const retry = useMutation(trpc.generations.retry.mutationOptions({
     onSuccess: () => {
-      queryClient.invalidateQueries(trpc.generations.getActive.queryOptions({ projectId }));
-      queryClient.invalidateQueries(trpc.messages.getMany.queryOptions({ projectId }));
+      request.clear();
+      queryClient.invalidateQueries(trpc.generations.getLatest.queryOptions({ projectId }));
+      queryClient.invalidateQueries(trpc.messages.getMany.infiniteQueryFilter({ projectId }));
       queryClient.invalidateQueries(trpc.usage.status.queryOptions());
     },
     onError: (error) => toast.error(error.message),
@@ -107,28 +142,24 @@ export function GenerationCard({ generation, projectId }: { generation: Generati
   return (
     <div className="ml-7 rounded-xl border border-border bg-card p-3.5 text-sm">
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-          {active ? <LoaderCircleIcon className="size-3.5 animate-spin" /> : <CircleAlertIcon className="size-3.5" />}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="font-medium">
-            {generation.status === "CANCEL_REQUESTED" ? "Cancelling build" : active ? stageLabels[generation.stage] : generation.status === "CANCELLED" ? "Build cancelled" : "Build failed"}
-          </p>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            {active ? "You can leave this page; progress is saved." : generation.failureMessage || "The build did not finish. Your credit was refunded."}
-          </p>
-          {!active && generation.failureCode && (
-            <p className="mt-1 text-xs text-muted-foreground">
-              {generation.failureCode} · {generation.id.slice(0, 8)}
+        {active ? <Checklist generation={generation} /> : (
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-2 font-medium">
+              <CircleAlertIcon className="size-3.5" />
+              {generation.status === "CANCELLED" ? "Build cancelled" : "Build failed"}
             </p>
-          )}
-        </div>
+            <p className="mt-1 break-words text-xs leading-5 text-muted-foreground">{generation.failureMessage}</p>
+            {generation.failureCode && <p className="mt-1 text-xs text-muted-foreground">
+              {generation.failureCode} · {generation.id.slice(0, 8)}
+            </p>}
+          </div>
+        )}
         {active ? (
           <Button size="xs" variant="outline" disabled={cancel.isPending || generation.status === "CANCEL_REQUESTED"} onClick={() => cancel.mutate({ generationId: generation.id })}>
             <BanIcon /> Cancel
           </Button>
         ) : (
-          <Button size="xs" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate({ generationId: generation.id, clientRequestId: crypto.randomUUID() })}>
+          <Button size="xs" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate({ generationId: generation.id, clientRequestId: request.forIntent(generation.id) })}>
             <RotateCcwIcon /> Retry
           </Button>
         )}

@@ -1,3 +1,4 @@
+import { fragmentSelect } from "@/lib/workspace";
 import { TRPCError } from "@trpc/server";
 import { generateSlug } from "random-word-slugs";
 import { z } from "zod";
@@ -25,6 +26,14 @@ export const projectsRouter = createTRPCRouter({
         where: {
           id: input.id,
           userId: ctx.auth.userId,
+        },
+        include: {
+          messages: {
+            where: { fragment: { isNot: null } },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            take: 1,
+            select: { fragment: { select: fragmentSelect } },
+          },
         },
       });
 
@@ -85,7 +94,7 @@ export const projectsRouter = createTRPCRouter({
         clientRequestId: input.clientRequestId || crypto.randomUUID(),
         reference: inspectionEnabled && referenceUrl ? { seedUrl: referenceUrl } : null,
       });
-      await dispatchGeneration(created.generation.id, created.project.id);
+      if (!created.duplicate) await dispatchGeneration(created.generation.id, created.project.id);
       return created;
     }),
 });
