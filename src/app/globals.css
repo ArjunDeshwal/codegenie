@@ -152,19 +152,51 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .wind-stem {
-    animation: meadow-breeze ease-in-out infinite;
+    animation: meadow-gust 8s var(--arrival) infinite;
   }
 
-  [data-paused] .wind-stem {
+  .wind-tip {
+    transform-origin: -1.5px -25px;
+    animation: meadow-gust 8s calc(var(--arrival) + 85ms) infinite;
+  }
+
+  .wind-bloom {
+    transform-origin: 3px -55px;
+    animation: petal-flutter var(--flutter) var(--arrival) ease-in-out infinite;
+  }
+
+  [data-paused] :is(.wind-stem, .wind-tip, .wind-bloom) {
     animation-play-state: paused;
   }
 }
 
-@keyframes meadow-breeze {
-  0%, 100% { transform: rotate(-4deg); }
-  36% { transform: rotate(10deg); }
-  54% { transform: rotate(4deg); }
-  68% { transform: rotate(7deg); }
+/* Short pushes, a sustained squall and small rebounds as the wind lets up. */
+@keyframes meadow-gust {
+  0%, 100% { transform: rotate(calc(var(--bend) * .28)); }
+  5% { transform: rotate(calc(var(--bend) * .86)); }
+  9% { transform: rotate(calc(var(--bend) * .55)); }
+  12% { transform: rotate(calc(var(--bend) * .72)); }
+  21% { transform: rotate(-1deg); }
+  25% { transform: rotate(4deg); }
+  31% { transform: rotate(2deg); }
+  37% { transform: rotate(var(--bend)); }
+  41% { transform: rotate(calc(var(--bend) * .74)); }
+  45% { transform: rotate(calc(var(--bend) * .96)); }
+  53% { transform: rotate(calc(var(--bend) * .5)); }
+  56% { transform: rotate(calc(var(--bend) * .62)); }
+  65% { transform: rotate(0deg); }
+  69% { transform: rotate(4deg); }
+  75% { transform: rotate(1deg); }
+  80% { transform: rotate(calc(var(--bend) * .65)); }
+  88% { transform: rotate(2deg); }
+  92% { transform: rotate(6deg); }
+}
+
+@keyframes petal-flutter {
+  0%, 100% { transform: rotate(-3deg); }
+  23% { transform: rotate(7deg); }
+  45% { transform: rotate(-5deg); }
+  64% { transform: rotate(3deg); }
 }
 
 .meadow-fade {

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef } from "react";
+import { type CSSProperties, useEffect, useRef } from "react";
 
 // Root positions follow the contours of the 1672 × 941 landscape.
 const patches = [
@@ -37,25 +37,41 @@ export function Meadow() {
             <linearGradient id="violet" x2=".3" y2="1">
               <stop stopColor="#ffedff" /><stop offset=".43" stopColor="#dc9ff5" /><stop offset="1" stopColor="#8032a8" />
             </linearGradient>
-            <g id="wildflower">
-              <path d="M0 0Q-4-28 3-57" fill="none" stroke="#57772a" strokeWidth="1.7" />
-              <path d="M-1-13Q-16-24-14-33Q-4-28-1-13M0-24Q3-39 14-41Q13-32 0-24" fill="#71962d" />
+            <g id="flower-base">
+              <path d="M0 0Q-2-13-1.5-25" fill="none" stroke="#57772a" strokeWidth="1.7" strokeLinecap="round" />
+              <path d="M-1-13Q-16-24-14-33Q-4-28-1-13" fill="#71962d" />
+            </g>
+            <g id="flower-tip">
+              <path d="M-1.5-25Q-1-41 3-57" fill="none" stroke="#57772a" strokeWidth="1.7" strokeLinecap="round" />
+              <path d="M-1.5-25Q3-39 14-41Q13-32-1.5-25" fill="#71962d" />
+            </g>
+            <g id="flower-bloom">
               <path d="M3-53C-4-54-7-59-10-68Q-4-71 1-68Q6-73 14-69C12-60 9-54 3-53" />
               <path d="M-9-67Q2-64 12-69Q3-59-9-67" fill="#fff" opacity=".35" />
             </g>
           </defs>
-          {patches.map(([x,y,scale], i) => (
+          {patches.map(([x, y, scale], i) => (
             <g key={x} transform={`translate(${x} ${y}) scale(${scale})`}>
-              {[0, 1, 2].map(j => (
-                <g key={j} transform={`translate(${j*14} 0) rotate(${j*17-19}) scale(${j === 1 ? 1 : .73})`}>
-                  <g className="wind-stem" style={{
-                    animationDelay: `${-6 + x / 380 + j * .12}s`,
-                    animationDuration: `${4.6 + (i % 3) * .3 + j * .1}s`,
-                  }}>
-                    <use href="#wildflower" fill={(i+j)%3 ? "url(#poppy)" : "url(#violet)"} />
+              {[0, 1, 2].map(j => {
+                // A shared gust crosses the field. Taller stems flex further and recover later.
+                const height = j === 1 ? 1 : .73;
+                const wind = {
+                  "--arrival": `${-8 + x / 1150 + (y - 700) / 2400 + j * .035}s`,
+                  "--bend": `${height * (14 + scale * 4)}deg`,
+                  "--flutter": `${.78 + (i % 5) * .073 + height * .3 + j * .04}s`,
+                } as CSSProperties;
+                return (
+                  <g key={j} style={wind} transform={`translate(${j * 14} 0) rotate(${j * 17 - 19}) scale(${height})`}>
+                    <g className="wind-stem">
+                      <use href="#flower-base" />
+                      <g className="wind-tip">
+                        <use href="#flower-tip" />
+                        <use className="wind-bloom" href="#flower-bloom" fill={(i+j)%3 ? "url(#poppy)" : "url(#violet)"} />
+                      </g>
+                    </g>
                   </g>
-                </g>
-              ))}
+                );
+              })}
             </g>
           ))}
         </svg>
